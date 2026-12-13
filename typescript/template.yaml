@@ -1,0 +1,92 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Veryfi-first structured document extraction using TypeScript
+
+Parameters:
+  VeryfiClientId:
+    Type: String
+    NoEcho: true
+  VeryfiApiKey:
+    Type: String
+    NoEcho: true
+  DeliveryProofBlueprint:
+    Type: String
+
+Resources:
+  InputDLQ:
+    Type: AWS::SQS::Queue
+
+  InputQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 960
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt InputDLQ.Arn
+        maxReceiveCount: 5
+
+  OutputQueue:
+    Type: AWS::SQS::Queue
+
+  HttpFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: dist/cmd/http-lambda.handler
+      Timeout: 900
+      MemorySize: 256
+      Environment:
+        Variables:
+          VERYFI_CLIENT_ID: !Ref VeryfiClientId
+          VERYFI_API_KEY: !Ref VeryfiApiKey
+          VERYFI_BASE_URL: 'https://api.veryfi.com'
+          VERYFI_TIMEOUT: '60s'
+          VERYFI_DELIVERY_PROOF_BLUEPRINT: !Ref DeliveryProofBlueprint
+          HTTP_BATCH_LIMIT: '10'
+      FunctionUrlConfig:
+        AuthType: AWS_IAM
+        InvokeMode: BUFFERED
+
+  SqsFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: dist/cmd/sqs-lambda.handler
+      Timeout: 900
+      MemorySize: 256
+      Environment:
+        Variables:
+          VERYFI_CLIENT_ID: !Ref VeryfiClientId
+          VERYFI_API_KEY: !Ref VeryfiApiKey
+          VERYFI_BASE_URL: 'https://api.veryfi.com'
+          VERYFI_TIMEOUT: '60s'
+          VERYFI_DELIVERY_PROOF_BLUEPRINT: !Ref DeliveryProofBlueprint
+          OUTPUT_QUEUE_URL: !Ref OutputQueue
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt OutputQueue.QueueName
+      Events:
+        Input:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt InputQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+Outputs:
+  HttpUrl:
+    Value: !GetAtt HttpFunction.Url
+  InputQueueUrl:
+    Value: !Ref InputQueue
+  OutputQueueUrl:
+    Value: !Ref OutputQueue
+  InputDLQUrl:
+    Value: !Ref InputDLQ

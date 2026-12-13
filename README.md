@@ -2,6 +2,11 @@
 
 Deploys a Veryfi-backed HTTP and SQS extraction application for receipts, invoices, and delivery-proof documents. Callers select a fixed response template for each document.
 
+Two implementations provide the same behavior:
+
+- Go: use this guide with `template.yaml` in the repository root.
+- TypeScript: follow `typescript/README.md` with `typescript/template.yaml`.
+
 ## Deployed resources
 
 The AWS SAM template creates:
@@ -49,7 +54,7 @@ Optional runtime settings:
 
 To change optional settings, edit the Lambda `Environment.Variables` sections in `template.yaml` before deploying. Do not put credentials directly in source control.
 
-## Deploy
+## Deploy the Go implementation
 
 Set the Veryfi deployment values:
 

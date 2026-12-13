@@ -3,3 +3,8 @@
 /samconfig.toml
 /bin/
 /go/coverage.out
+/typescript/node_modules/
+/typescript/dist/
+/typescript/.aws-sam/
+/typescript/samconfig.toml
+/typescript/coverage/
