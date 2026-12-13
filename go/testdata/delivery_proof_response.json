@@ -1,0 +1,19 @@
+{
+  "id": 303,
+  "blueprint_name": "delivery_proof_test",
+  "delivery_date": "2026-12-11",
+  "recipient_name": "Ada Receiver",
+  "signature_name": "Ada Receiver",
+  "tracking_number": "TRACK-9",
+  "delivery_status": "delivered",
+  "line_items": [
+    {
+      "description": "Parcel",
+      "quantity": "1",
+      "price": null,
+      "total": null,
+      "sku": "PKG-1"
+    }
+  ],
+  "unknown_anydocs_field": 42
+}

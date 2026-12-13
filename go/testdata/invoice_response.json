@@ -1,0 +1,24 @@
+{
+  "id": 202,
+  "invoice_number": "INV-42",
+  "purchase_order_number": "PO-7",
+  "vendor": {
+    "name": "Example Supplier"
+  },
+  "date": "2026-12-01",
+  "due_date": "2026-12-31",
+  "currency_code": "EUR",
+  "subtotal": 100.25,
+  "tax": "19.05",
+  "total": "119.30",
+  "line_items": [
+    {
+      "description": "Consulting",
+      "quantity": 1.5,
+      "price": "66.83",
+      "total": 100.25,
+      "sku": null
+    }
+  ],
+  "unknown_provider_field": "ignored"
+}

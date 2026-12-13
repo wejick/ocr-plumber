@@ -1,0 +1,5 @@
+.slim/deepwork/
+/.aws-sam/
+/samconfig.toml
+/bin/
+/go/coverage.out
