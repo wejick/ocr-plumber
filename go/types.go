@@ -8,6 +8,10 @@ const (
 	TemplateDeliveryProofV1 = "delivery_proof_v1"
 )
 
+func supportedTemplate(template string) bool {
+	return template == TemplateReceiptV1 || template == TemplateInvoiceV1 || template == TemplateDeliveryProofV1
+}
+
 type ResultStatus string
 
 const (

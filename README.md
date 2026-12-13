@@ -254,6 +254,39 @@ Published permanent failures do not enter the input DLQ. Rework them from their 
 3. In the SQS console, open the input DLQ and start a redrive to `InputQueueUrl`.
 4. Redrive only unchanged messages. Submit a new message with a new `request_id` when changing the document or template.
 
+## Logs and metrics
+
+Both implementations emit structured JSON logs. Extraction entries include `request_id`, `template`, `status`, `transport`, `duration_ms`, and `error_code` when applicable. SQS entries also include `message_id`. Document URLs, file contents, provider responses, and credentials are not logged.
+
+CloudWatch Embedded Metric Format is emitted to stdout in the `OCRPlumber` namespace:
+
+| Metric | Unit | Meaning |
+|---|---|---|
+| `Extractions` | Count | Completed extraction and validation results |
+| `ExtractionSuccesses` | Count | Successful extractions |
+| `ExtractionFailures` | Count | Failed extraction or validation results |
+| `ExtractionLatency` | Milliseconds | Extraction duration |
+| `SQSRetries` | Count | Messages returned for another SQS attempt |
+| `SQSResultPublishFailures` | Count | Results that could not be published |
+
+`Template` is the only metric dimension. Request and message IDs remain in logs, avoiding high-cardinality CloudWatch metrics.
+
+Recommended alerts:
+
+- `SQSResultPublishFailures` greater than zero
+- Sustained `ExtractionFailures` increases
+- Sustained `SQSRetries` increases
+- Increased `ExtractionLatency` average or maximum
+
+Example Logs Insights query for failed extractions:
+
+```text
+fields @timestamp, request_id, template, error_code, transport, duration_ms
+| filter message = "OCR extraction failed"
+| sort @timestamp desc
+| limit 100
+```
+
 ## Operational limits
 
 - Lambda Function URLs have a 6 MiB total request-payload limit.

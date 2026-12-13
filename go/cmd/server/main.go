@@ -1,17 +1,19 @@
 package main
 
 import (
-	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"ocr"
 )
 
 func main() {
+	observability := ocr.NewObservability(os.Stderr, os.Stdout)
 	cfg, err := ocr.ConfigFromEnv()
 	if err != nil {
-		log.Fatal(err)
+		observability.Logger.Error("startup failed", "error", err)
+		os.Exit(1)
 	}
 	client, err := ocr.NewVeryfiClient(ocr.VeryfiConfig{
 		APIKey:                 cfg.VeryfiAPIKey,
@@ -21,9 +23,10 @@ func main() {
 		Timeout:                cfg.VeryfiTimeout,
 	})
 	if err != nil {
-		log.Fatal(err)
+		observability.Logger.Error("startup failed", "error", err)
+		os.Exit(1)
 	}
-	handler := ocr.NewHTTPHandler(ocr.NewExtractor(client), cfg.HTTPBatchLimit)
+	handler := ocr.NewHTTPHandler(ocr.NewExtractor(client), cfg.HTTPBatchLimit, observability)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           handler,
@@ -32,6 +35,9 @@ func main() {
 		WriteTimeout:      time.Duration(cfg.HTTPBatchLimit)*cfg.VeryfiTimeout + 30*time.Second,
 		IdleTimeout:       time.Minute,
 	}
-	log.Printf("OCR HTTP server listening on port %s", cfg.Port)
-	log.Fatal(server.ListenAndServe())
+	observability.Logger.Info("OCR HTTP server listening", "port", cfg.Port)
+	if err := server.ListenAndServe(); err != nil {
+		observability.Logger.Error("OCR HTTP server stopped", "error", err)
+		os.Exit(1)
+	}
 }

@@ -47,16 +47,27 @@ func (p *SQSPublisher) Publish(ctx context.Context, result Result) error {
 }
 
 type SQSHandler struct {
-	extractor ItemExtractor
-	publisher ResultPublisher
+	extractor     ItemExtractor
+	publisher     ResultPublisher
+	observability *Observability
+	logger        *slog.Logger
 }
 
-func NewSQSHandler(extractor ItemExtractor, publisher ResultPublisher) *SQSHandler {
-	return &SQSHandler{extractor: extractor, publisher: publisher}
+func NewSQSHandler(extractor ItemExtractor, publisher ResultPublisher, observers ...*Observability) *SQSHandler {
+	observability := optionalObservability(observers)
+	logger := slog.Default()
+	if observability != nil && observability.Logger != nil {
+		logger = observability.Logger
+	}
+	return &SQSHandler{extractor: extractor, publisher: publisher, observability: observability, logger: logger}
 }
 
 func (h *SQSHandler) Handle(ctx context.Context, event events.SQSEvent) (events.SQSEventResponse, error) {
 	response := events.SQSEventResponse{BatchItemFailures: make([]events.SQSBatchItemFailure, 0)}
+	var observability *Observability
+	if h != nil {
+		observability = h.observability
+	}
 	for _, message := range event.Records {
 		request, decodeErr := decodeSQSRequest(message.Body)
 		var validationError *ExtractionError
@@ -68,27 +79,22 @@ func (h *SQSHandler) Handle(ctx context.Context, event events.SQSEvent) (events.
 		}
 		if validationError != nil {
 			result := failureResult(request, validationError)
-			if result.RequestID == "" {
-				result.RequestID = message.MessageId
-			}
+			result = observeResult(ctx, result, "sqs", message.MessageId, 0, observability)
 			if !h.publish(ctx, message.MessageId, result) {
 				response.BatchItemFailures = append(response.BatchItemFailures, events.SQSBatchItemFailure{ItemIdentifier: message.MessageId})
 			}
 			continue
 		}
-		var result Result
-		if h == nil || h.extractor == nil {
-			result = failureResult(request, &ExtractionError{Code: CodeConfiguration, Message: "extractor is not configured", Retryable: true})
-		} else {
-			result = h.extractor.Extract(ctx, request)
+		var extractor ItemExtractor
+		if h != nil {
+			extractor = h.extractor
 		}
+		result := extractWithObservability(ctx, extractor, request, "sqs", message.MessageId, observability)
 		if result.Error != nil && result.Error.Retryable {
-			slog.WarnContext(ctx, "SQS extraction will be retried", "message_id", message.MessageId, "request_id", result.RequestID, "template", result.Template, "error_code", result.Error.Code)
+			h.increment("SQSRetries", result.Template)
+			h.log().WarnContext(ctx, "SQS extraction will be retried", "message_id", message.MessageId, "request_id", result.RequestID, "template", result.Template, "error_code", result.Error.Code)
 			response.BatchItemFailures = append(response.BatchItemFailures, events.SQSBatchItemFailure{ItemIdentifier: message.MessageId})
 			continue
-		}
-		if result.RequestID == "" {
-			result.RequestID = message.MessageId
 		}
 		if !h.publish(ctx, message.MessageId, result) {
 			response.BatchItemFailures = append(response.BatchItemFailures, events.SQSBatchItemFailure{ItemIdentifier: message.MessageId})
@@ -119,12 +125,27 @@ func (h *SQSHandler) publish(ctx context.Context, messageID string, result Resul
 		attributes = append(attributes, "error_code", result.Error.Code)
 	}
 	if err != nil {
-		attributes = append(attributes, "error", err)
-		slog.ErrorContext(ctx, "SQS result publication failed", attributes...)
+		h.increment("SQSResultPublishFailures", result.Template)
+		h.increment("SQSRetries", result.Template)
+		attributes = append(attributes, "error_type", fmt.Sprintf("%T", err))
+		h.log().ErrorContext(ctx, "SQS result publication failed", attributes...)
 		return false
 	}
-	slog.InfoContext(ctx, "SQS result published", attributes...)
+	h.log().InfoContext(ctx, "SQS result published", attributes...)
 	return true
+}
+
+func (h *SQSHandler) log() *slog.Logger {
+	if h != nil && h.logger != nil {
+		return h.logger
+	}
+	return slog.Default()
+}
+
+func (h *SQSHandler) increment(name, template string) {
+	if h != nil && h.observability != nil && h.observability.Metrics != nil {
+		h.observability.Metrics.Increment(name, template)
+	}
 }
 
 func decodeSQSRequest(body string) (ExtractionRequest, error) {

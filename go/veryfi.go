@@ -179,7 +179,7 @@ func (c *VeryfiClient) post(ctx context.Context, path string, payload any, idemp
 		return nil, classifyTransportError(err, anyDocument)
 	}
 	if int64(len(body)) > c.maxResponseBytes {
-		return nil, invalidProviderResponse(anyDocument, errors.New("Veryfi response exceeds the configured size limit"))
+		return nil, invalidProviderResponse(anyDocument, errors.New("veryfi response exceeds the configured size limit"))
 	}
 	return body, nil
 }

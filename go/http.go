@@ -15,7 +15,8 @@ type ItemExtractor interface {
 	Extract(context.Context, ExtractionRequest) Result
 }
 
-func NewHTTPHandler(extractor ItemExtractor, batchLimit int) http.Handler {
+func NewHTTPHandler(extractor ItemExtractor, batchLimit int, observers ...*Observability) http.Handler {
+	observability := optionalObservability(observers)
 	if batchLimit < 1 {
 		batchLimit = defaultHTTPBatchLimit
 	}
@@ -39,7 +40,7 @@ func NewHTTPHandler(extractor ItemExtractor, batchLimit int) http.Handler {
 			writeBatchError(w, "request body must contain only one JSON array")
 			return
 		}
-		if requests == nil || len(requests) == 0 {
+		if len(requests) == 0 {
 			writeBatchError(w, "batch must not be null or empty")
 			return
 		}
@@ -60,11 +61,7 @@ func NewHTTPHandler(extractor ItemExtractor, batchLimit int) http.Handler {
 		}
 		results := make([]Result, len(requests))
 		for index, request := range requests {
-			if extractor == nil {
-				results[index] = failureResult(request, &ExtractionError{Code: CodeConfiguration, Message: "extractor is not configured", Retryable: true})
-				continue
-			}
-			results[index] = extractor.Extract(r.Context(), request)
+			results[index] = extractWithObservability(r.Context(), extractor, request, "http", "", observability)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

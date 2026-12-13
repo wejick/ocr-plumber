@@ -21,7 +21,7 @@ func (e *Extractor) Extract(ctx context.Context, request ExtractionRequest) Resu
 		return failureResult(request, &ExtractionError{Code: CodeConfiguration, Message: "Veryfi client is not configured", Retryable: true})
 	}
 	switch request.Template {
-	case TemplateReceiptV1:
+	case TemplateReceiptV1, TemplateInvoiceV1:
 		response, err := e.client.ProcessDocument(ctx, request)
 		if err != nil {
 			return failureResult(request, err)
@@ -29,14 +29,8 @@ func (e *Extractor) Extract(ctx context.Context, request ExtractionRequest) Resu
 		if response.document == nil {
 			return failureResult(request, mappingFailure(errors.New("missing document response")))
 		}
-		return successResult(request, mapReceipt(response.document))
-	case TemplateInvoiceV1:
-		response, err := e.client.ProcessDocument(ctx, request)
-		if err != nil {
-			return failureResult(request, err)
-		}
-		if response.document == nil {
-			return failureResult(request, mappingFailure(errors.New("missing document response")))
+		if request.Template == TemplateReceiptV1 {
+			return successResult(request, mapReceipt(response.document))
 		}
 		return successResult(request, mapInvoice(response.document))
 	case TemplateDeliveryProofV1:

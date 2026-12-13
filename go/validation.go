@@ -19,9 +19,7 @@ func ValidateExtractionRequest(request ExtractionRequest) error {
 	if strings.TrimSpace(request.Template) == "" {
 		return &ExtractionError{Code: CodeInvalidRequest, Message: "template is required"}
 	}
-	switch request.Template {
-	case TemplateReceiptV1, TemplateInvoiceV1, TemplateDeliveryProofV1:
-	default:
+	if !supportedTemplate(request.Template) {
 		return &ExtractionError{Code: CodeUnknownTemplate, Message: "template is not supported"}
 	}
 	return validateDocumentSource(request)
