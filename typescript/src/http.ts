@@ -7,6 +7,8 @@ import { CODE_INVALID_REQUEST, type ExtractionRequest, type RequestContext, type
 
 export const MAX_HTTP_BODY_BYTES = 29 << 20;
 
+const extractionRequestFields = new Set(["request_id", "file_url", "file_data", "file_name", "template"]);
+
 export interface HttpRequest {
   method: string;
   rawPath: string;
@@ -113,9 +115,8 @@ export function decodeExtractionRequest(value: unknown): ExtractionRequest {
     throw new TypeError("request must be an object");
   }
   const record = value as Record<string, unknown>;
-  const allowed = new Set(["request_id", "file_url", "file_data", "file_name", "template"]);
   for (const key of Object.keys(record)) {
-    if (!allowed.has(key.toLowerCase())) {
+    if (!extractionRequestFields.has(key.toLowerCase())) {
       throw new TypeError("unknown request field");
     }
   }
@@ -165,7 +166,9 @@ function header(headers: Record<string, string>, name: string): string | undefin
   return key === undefined ? undefined : headers[key];
 }
 
-export function toNodeRequestListener(handler: HttpHandler): (request: IncomingMessage, response: ServerResponse) => void {
+export function toNodeRequestListener(
+  handler: HttpHandler,
+): (request: IncomingMessage, response: ServerResponse) => void {
   return (incoming, outgoing) => {
     const controller = new AbortController();
     incoming.once("aborted", () => controller.abort());
@@ -208,13 +211,11 @@ export function toNodeRequestListener(handler: HttpHandler): (request: IncomingM
 async function readNodeBody(request: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let length = 0;
-  let stored = 0;
   for await (const chunk of request) {
     const buffer = Buffer.from(chunk as Buffer);
     length += buffer.length;
-    if (stored <= MAX_HTTP_BODY_BYTES) {
+    if (length <= MAX_HTTP_BODY_BYTES) {
       chunks.push(buffer);
-      stored += buffer.length;
     }
   }
   if (length > MAX_HTTP_BODY_BYTES) {

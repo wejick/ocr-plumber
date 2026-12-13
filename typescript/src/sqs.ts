@@ -107,7 +107,6 @@ export class SQSHandler {
       }
       if (validationError !== null) {
         const result = failureResult(request, validationError);
-        ensureRequestId(result, message.messageId);
         observeResult(
           result,
           "sqs",
@@ -139,7 +138,7 @@ export class SQSHandler {
         response.batchItemFailures.push({ itemIdentifier: message.messageId });
         continue;
       }
-      ensureRequestId(result, message.messageId);
+
       if (!(await this.publish(message.messageId, result, context))) {
         response.batchItemFailures.push({ itemIdentifier: message.messageId });
       }
@@ -197,10 +196,4 @@ function validateSQSRequest(request: ExtractionRequest): ExtractionError | null 
     return new ExtractionError(CODE_INVALID_REQUEST, "SQS supports file_url only");
   }
   return null;
-}
-
-function ensureRequestId(result: Result, messageID: string): void {
-  if (result.request_id === "") {
-    result.request_id = messageID;
-  }
 }

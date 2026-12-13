@@ -23,5 +23,8 @@ server.requestTimeout = 60_000;
 server.timeout = config.httpBatchLimit * config.veryfiTimeoutMs + 30_000;
 server.keepAliveTimeout = 60_000;
 server.listen(Number(config.port), () => {
-  productionObservability.logger.info("OCR HTTP server listening", { component: "http_server", port: config.port });
+  productionObservability.logger.info("OCR HTTP server listening", {
+    component: "http_server",
+    port: config.port,
+  });
 });

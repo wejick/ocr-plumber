@@ -17,6 +17,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "oxlint --type-aware --deny-warnings src cmd",
+    "format": "oxfmt --write src cmd",
+    "format:check": "oxfmt --check src cmd",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "test": "pnpm build && node --test dist/src/*.test.js",
     "start": "node dist/cmd/server.js"
   },
@@ -26,6 +30,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "^5.9.0"
   }
 }

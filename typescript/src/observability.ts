@@ -3,9 +3,7 @@ import { ExtractionError, failureResult } from "./errors.js";
 import type { ItemExtractor } from "./extract.js";
 import {
   CODE_CONFIGURATION,
-  TEMPLATE_DELIVERY_PROOF_V1,
-  TEMPLATE_INVOICE_V1,
-  TEMPLATE_RECEIPT_V1,
+  SUPPORTED_TEMPLATES,
   type ErrorCode,
   type ExtractionRequest,
   type RequestContext,
@@ -14,8 +12,6 @@ import {
 
 export type Transport = "http" | "sqs";
 export type CounterMetric = "SQSRetries" | "SQSResultPublishFailures";
-
-const metricTemplates: Set<string> = new Set([TEMPLATE_RECEIPT_V1, TEMPLATE_INVOICE_V1, TEMPLATE_DELIVERY_PROOF_V1]);
 
 export interface LogAttributes {
   message_id?: string;
@@ -47,7 +43,12 @@ export interface Observability {
 }
 
 function writeLog(level: "info" | "warn" | "error", message: string, attributes: LogAttributes): void {
-  const entry = JSON.stringify({ timestamp: new Date().toISOString(), level, message, ...attributes });
+  const entry = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    level,
+    message,
+    ...attributes,
+  });
   if (level === "error") {
     console.error(entry);
   } else if (level === "warn") {
@@ -81,7 +82,11 @@ export class CloudWatchMetrics implements Metrics {
       { name: "Extractions", unit: "Count", value: 1 },
       { name: "ExtractionSuccesses", unit: "Count", value: result.status === "succeeded" ? 1 : 0 },
       { name: "ExtractionFailures", unit: "Count", value: result.status === "failed" ? 1 : 0 },
-      { name: "ExtractionLatency", unit: "Milliseconds", value: Math.max(0, Math.round(durationMs)) },
+      {
+        name: "ExtractionLatency",
+        unit: "Milliseconds",
+        value: Math.max(0, Math.round(durationMs)),
+      },
     ]);
   }
 
@@ -101,7 +106,7 @@ export class CloudWatchMetrics implements Metrics {
           },
         ],
       },
-      Template: metricTemplates.has(template) ? template : "unknown",
+      Template: SUPPORTED_TEMPLATES.has(template) ? template : "unknown",
     };
     for (const value of values) {
       document[value.name] = value.value;
@@ -111,7 +116,10 @@ export class CloudWatchMetrics implements Metrics {
 }
 
 export const cloudWatchMetrics = new CloudWatchMetrics();
-export const productionObservability: Observability = { logger: jsonLogger, metrics: cloudWatchMetrics };
+export const productionObservability: Observability = {
+  logger: jsonLogger,
+  metrics: cloudWatchMetrics,
+};
 
 export async function extractWithObservability(
   extractor: ItemExtractor | null,
@@ -124,10 +132,7 @@ export async function extractWithObservability(
   const started = performance.now();
   let result: Result;
   if (extractor === null) {
-    result = failureResult(
-      request,
-      new ExtractionError(CODE_CONFIGURATION, "extractor is not configured", true),
-    );
+    result = failureResult(request, new ExtractionError(CODE_CONFIGURATION, "extractor is not configured", true));
   } else {
     try {
       result = await extractor.extract(request, context);

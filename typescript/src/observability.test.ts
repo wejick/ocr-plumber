@@ -52,12 +52,15 @@ test("CloudWatch EMF extraction metrics have useful values and bounded dimension
   const metrics = new CloudWatchMetrics((line) => lines.push(line));
   const request = validRequest();
   metrics.recordExtraction(successResult(request, { ok: true }), 12.4);
-  metrics.recordExtraction({
-    request_id: request.request_id,
-    template: request.template,
-    status: "failed",
-    error: new ExtractionError(CODE_TIMEOUT, "timeout", true),
-  }, 5);
+  metrics.recordExtraction(
+    {
+      request_id: request.request_id,
+      template: request.template,
+      status: "failed",
+      error: new ExtractionError(CODE_TIMEOUT, "timeout", true),
+    },
+    5,
+  );
   metrics.increment("SQSRetries", request.template);
   metrics.increment("SQSResultPublishFailures", request.template);
   assert.equal(lines.length, 4);
@@ -94,9 +97,15 @@ test("unsupported metric templates normalize to unknown", () => {
 });
 
 test("extractor rejection preserves the per-item failure contract", async () => {
-  const result = await extractWithObservability({
-    extract: () => { throw new Error("unexpected"); },
-  }, validRequest(), "sqs");
+  const result = await extractWithObservability(
+    {
+      extract: () => {
+        throw new Error("unexpected");
+      },
+    },
+    validRequest(),
+    "sqs",
+  );
   assert.equal(result.status, "failed");
   assert.equal(result.error?.code, CODE_MAPPING_FAILED);
   assert.equal(result.error?.retryable, false);
@@ -105,9 +114,15 @@ test("extractor rejection preserves the per-item failure contract", async () => 
 test("observed extraction emits structured logs and metrics without document data", async () => {
   const { value, metrics, logger } = observability();
   const request = validRequest();
-  const result = await extractWithObservability({
-    extract: (input) => successResult(input, { value: "ok" }),
-  }, request, "http", undefined, value);
+  const result = await extractWithObservability(
+    {
+      extract: (input) => successResult(input, { value: "ok" }),
+    },
+    request,
+    "http",
+    undefined,
+    value,
+  );
   assert.equal(result.status, "succeeded");
   assert.equal(logger.entries.length, 1);
   const entry = logger.entries[0]!;

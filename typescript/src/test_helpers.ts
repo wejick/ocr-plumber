@@ -27,6 +27,12 @@ export function fixture(name: string): string {
   return readFileSync(`${directory}${name}`, "utf8");
 }
 
+export function requestBody(call: FetchCall): string {
+  const body = call.init?.body;
+  assert.equal(typeof body, "string");
+  return body as string;
+}
+
 export function mockFetch(
   response: Response | ((call: FetchCall) => Response | Promise<Response>),
   calls: FetchCall[] = [],
@@ -39,7 +45,10 @@ export function mockFetch(
   return { fetch: fetchFn as typeof globalThis.fetch, calls };
 }
 
-export function clientFor(response: Response | ((call: FetchCall) => Response | Promise<Response>), config: Partial<VeryfiConfig> = {}): { client: VeryfiClient; calls: FetchCall[] } {
+export function clientFor(
+  response: Response | ((call: FetchCall) => Response | Promise<Response>),
+  config: Partial<VeryfiConfig> = {},
+): { client: VeryfiClient; calls: FetchCall[] } {
   const mocked = mockFetch(response);
   const client = new VeryfiClient({
     apiKey: "test-api-key",

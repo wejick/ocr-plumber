@@ -15,7 +15,15 @@ import {
   TEMPLATE_RECEIPT_V1,
   type ErrorCode,
 } from "./types.js";
-import { assertFailure, clientFor, fixture, jsonResponse, validFileData, validRequest } from "./test_helpers.js";
+import {
+  assertFailure,
+  clientFor,
+  fixture,
+  jsonResponse,
+  requestBody,
+  validFileData,
+  validRequest,
+} from "./test_helpers.js";
 
 function headers(init: RequestInit | undefined): Headers {
   return new Headers(init?.headers);
@@ -40,7 +48,7 @@ test("process document sends exact provider request", async () => {
   assert.equal(sentHeaders.get("accept"), "application/json");
   assert.equal(sentHeaders.has("x-veryfi-request-signature"), false);
   assert.equal(sentHeaders.has("x-veryfi-request-timestamp"), false);
-  assert.deepEqual(JSON.parse(String(call.init?.body)), {
+  assert.deepEqual(JSON.parse(requestBody(call)), {
     file_url: "https://example.com/receipt.jpg",
     file_name: "receipt.jpg",
     external_id: "request-1",
@@ -66,7 +74,7 @@ test("process AnyDocs sends exact unsigned non-idempotent request", async () => 
   assert.equal(sentHeaders.get("authorization"), "Bearer test-api-key");
   assert.equal(sentHeaders.get("client-id"), "test-client-id");
   assert.equal(sentHeaders.has("idempotency-key"), false);
-  assert.deepEqual(JSON.parse(String(call.init?.body)), {
+  assert.deepEqual(JSON.parse(requestBody(call)), {
     file_data: fileData,
     file_name: "delivery.pdf",
     blueprint_name: "delivery_proof_test",
@@ -128,7 +136,13 @@ const transports = [
   ["document network", new Error("connection lost"), TEMPLATE_RECEIPT_V1, CODE_NETWORK, true],
   ["document timeout", new DOMException("timed out", "TimeoutError"), TEMPLATE_RECEIPT_V1, CODE_TIMEOUT, true],
   ["AnyDocs network", new Error("connection lost"), TEMPLATE_DELIVERY_PROOF_V1, CODE_PROVIDER_OUTCOME_UNKNOWN, false],
-  ["AnyDocs timeout", new DOMException("timed out", "TimeoutError"), TEMPLATE_DELIVERY_PROOF_V1, CODE_PROVIDER_OUTCOME_UNKNOWN, false],
+  [
+    "AnyDocs timeout",
+    new DOMException("timed out", "TimeoutError"),
+    TEMPLATE_DELIVERY_PROOF_V1,
+    CODE_PROVIDER_OUTCOME_UNKNOWN,
+    false,
+  ],
 ] as const;
 
 for (const [name, failure, template, code, retryable] of transports) {
@@ -138,7 +152,9 @@ for (const [name, failure, template, code, retryable] of transports) {
       clientID: "test-client-id",
       baseURL: "https://veryfi.invalid",
       deliveryProofBlueprint: "delivery_proof_test",
-      fetch: async () => { throw failure; },
+      fetch: async () => {
+        throw failure;
+      },
     });
     const request = validRequest();
     request.template = template;

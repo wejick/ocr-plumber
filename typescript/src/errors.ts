@@ -17,7 +17,9 @@ export class ExtractionError extends Error {
 }
 
 export function mappingFailure(cause?: unknown): ExtractionError {
-  return new ExtractionError(CODE_MAPPING_FAILED, "Veryfi response could not be mapped", false, { cause });
+  return new ExtractionError(CODE_MAPPING_FAILED, "Veryfi response could not be mapped", false, {
+    cause,
+  });
 }
 
 export function errorDetails(error: unknown): ErrorDetails {
@@ -27,10 +29,7 @@ export function errorDetails(error: unknown): ErrorDetails {
   return mappingFailure(new Error("extraction failed")).details();
 }
 
-export function failureResult(
-  request: { request_id?: string; template?: string },
-  error: unknown,
-): Result<never> {
+export function failureResult(request: { request_id?: string; template?: string }, error: unknown): Result<never> {
   return {
     request_id: request.request_id ?? "",
     status: "failed",
@@ -39,10 +38,7 @@ export function failureResult(
   };
 }
 
-export function successResult<D>(
-  request: { request_id: string; template: string },
-  data: D,
-): Result<D> {
+export function successResult<D>(request: { request_id: string; template: string }, data: D): Result<D> {
   const result: Result<D> = {
     request_id: request.request_id,
     status: "succeeded",

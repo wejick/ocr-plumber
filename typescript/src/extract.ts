@@ -32,26 +32,18 @@ export class Extractor implements ItemExtractor {
       return failureResult(request, error);
     }
     if (this.client === null) {
-      return failureResult(
-        request,
-        new ExtractionError(CODE_CONFIGURATION, "Veryfi client is not configured", true),
-      );
+      return failureResult(request, new ExtractionError(CODE_CONFIGURATION, "Veryfi client is not configured", true));
     }
     try {
       switch (request.template) {
-        case TEMPLATE_RECEIPT_V1: {
-          const response = await this.client.processDocument(request, context);
-          if (response.document === null) {
-            return failureResult(request, mappingFailure(new Error("missing document response")));
-          }
-          return successResult(request, mapReceipt(response.document));
-        }
+        case TEMPLATE_RECEIPT_V1:
         case TEMPLATE_INVOICE_V1: {
+          const map = request.template === TEMPLATE_RECEIPT_V1 ? mapReceipt : mapInvoice;
           const response = await this.client.processDocument(request, context);
           if (response.document === null) {
             return failureResult(request, mappingFailure(new Error("missing document response")));
           }
-          return successResult(request, mapInvoice(response.document));
+          return successResult(request, map(response.document));
         }
         case TEMPLATE_DELIVERY_PROOF_V1: {
           if (this.client.deliveryProofBlueprint === "") {
@@ -60,11 +52,7 @@ export class Extractor implements ItemExtractor {
               new ExtractionError(CODE_CONFIGURATION, "delivery-proof Blueprint is not configured", true),
             );
           }
-          const response = await this.client.processAnyDocument(
-            request,
-            this.client.deliveryProofBlueprint,
-            context,
-          );
+          const response = await this.client.processAnyDocument(request, this.client.deliveryProofBlueprint, context);
           if (response.anyDocument === null) {
             return failureResult(request, mappingFailure(new Error("missing AnyDocs response")));
           }

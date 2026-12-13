@@ -4,10 +4,13 @@ export const TEMPLATE_RECEIPT_V1 = "receipt_v1";
 export const TEMPLATE_INVOICE_V1 = "invoice_v1";
 export const TEMPLATE_DELIVERY_PROOF_V1 = "delivery_proof_v1";
 
-export type Template =
-  | typeof TEMPLATE_RECEIPT_V1
-  | typeof TEMPLATE_INVOICE_V1
-  | typeof TEMPLATE_DELIVERY_PROOF_V1;
+export type Template = typeof TEMPLATE_RECEIPT_V1 | typeof TEMPLATE_INVOICE_V1 | typeof TEMPLATE_DELIVERY_PROOF_V1;
+
+export const SUPPORTED_TEMPLATES: ReadonlySet<string> = new Set([
+  TEMPLATE_RECEIPT_V1,
+  TEMPLATE_INVOICE_V1,
+  TEMPLATE_DELIVERY_PROOF_V1,
+]);
 
 export const STATUS_SUCCEEDED = "succeeded";
 export const STATUS_FAILED = "failed";

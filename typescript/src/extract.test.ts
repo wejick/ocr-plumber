@@ -107,9 +107,18 @@ for (const template of [TEMPLATE_RECEIPT_V1, TEMPLATE_INVOICE_V1, TEMPLATE_DELIV
 test("validation failures never call the provider", async () => {
   const { client, calls } = clientFor(jsonResponse("{}"));
   const requests = [
-    { request_id: "unknown", file_url: "https://example.com/document.pdf", template: "caller_blueprint" },
+    {
+      request_id: "unknown",
+      file_url: "https://example.com/document.pdf",
+      template: "caller_blueprint",
+    },
     { request_id: "missing-source", template: TEMPLATE_RECEIPT_V1 },
-    { request_id: "bad-data", file_data: "invalid", file_name: "receipt.jpg", template: TEMPLATE_RECEIPT_V1 },
+    {
+      request_id: "bad-data",
+      file_data: "invalid",
+      file_name: "receipt.jpg",
+      template: TEMPLATE_RECEIPT_V1,
+    },
   ];
   for (const request of requests) {
     const result = await new Extractor(client).extract(request);

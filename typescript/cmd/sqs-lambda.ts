@@ -20,6 +20,11 @@ const client = new VeryfiClient({
   timeoutMs: config.veryfiTimeoutMs,
 });
 const publisher = new SQSPublisher(new SQSClient({}), config.outputQueueURL);
-const sqsHandler = new SQSHandler(new Extractor(client), publisher, productionObservability.logger, productionObservability.metrics);
+const sqsHandler = new SQSHandler(
+  new Extractor(client),
+  publisher,
+  productionObservability.logger,
+  productionObservability.metrics,
+);
 
 export const handler = sqsHandler.handle.bind(sqsHandler);

@@ -7,10 +7,10 @@ build:
 	cd "$(TS_DIR)" && pnpm install --frozen-lockfile && pnpm run build
 
 test:
-	cd "$(TS_DIR)" && pnpm install --frozen-lockfile && pnpm test
+	cd "$(TS_DIR)" && pnpm install --frozen-lockfile && pnpm check
 
-test-node22: build
-	cd "$(TS_DIR)" && pnpm dlx node@22 --test dist/src/*.test.js
+test-node22:
+	cd "$(TS_DIR)" && pnpm install --frozen-lockfile && pnpm check && pnpm dlx node@22 --test dist/src/*.test.js
 
 build-HttpFunction: build
 	test -n "$(ARTIFACTS_DIR)"

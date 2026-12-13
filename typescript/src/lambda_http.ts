@@ -20,10 +20,9 @@ export interface FunctionUrlResponse {
   body: string;
 }
 
-export function createFunctionUrlHandler(handler: HttpHandler): (
-  event: FunctionUrlEvent,
-  context?: RequestContext,
-) => Promise<FunctionUrlResponse> {
+export function createFunctionUrlHandler(
+  handler: HttpHandler,
+): (event: FunctionUrlEvent, context?: RequestContext) => Promise<FunctionUrlResponse> {
   return async (event, context = {}) => {
     let body: Buffer;
     if (event.isBase64Encoded === true) {

@@ -55,7 +55,8 @@ export class VeryfiClient {
     if ((config.apiKey ?? "").trim() === "") {
       throw new ExtractionError(CODE_CONFIGURATION, "Veryfi Bearer API key is required", true);
     }
-    const configuredBaseURL = config.baseURL === "" || config.baseURL === undefined ? DEFAULT_VERYFI_BASE_URL : config.baseURL;
+    const configuredBaseURL =
+      config.baseURL === "" || config.baseURL === undefined ? DEFAULT_VERYFI_BASE_URL : config.baseURL;
     let parsed: URL;
     try {
       parsed = new URL(configuredBaseURL);
@@ -120,7 +121,13 @@ export class VeryfiClient {
     if (blueprintName.trim() === "") {
       throw new ExtractionError(CODE_CONFIGURATION, "AnyDocs Blueprint is not configured", true);
     }
-    const body = await this.post(ANY_DOCUMENTS_PATH, anyDocumentPayload(request, blueprintName), "", true, context.signal);
+    const body = await this.post(
+      ANY_DOCUMENTS_PATH,
+      anyDocumentPayload(request, blueprintName),
+      "",
+      true,
+      context.signal,
+    );
     const value = decodeProviderResponse(body, true);
     try {
       const document = decodeVeryfiAnyDocument(value);
@@ -174,8 +181,7 @@ export class VeryfiClient {
       if (response.status < 200 || response.status >= 300) {
         try {
           await readResponseBody(response, this.maxResponseBytes);
-        } catch {
-        }
+        } catch {}
         throw classifyHttpError(response.status, anyDocument);
       }
       let body: { text: string; oversized: boolean };
@@ -194,7 +200,7 @@ export class VeryfiClient {
   }
 }
 
-function documentPayload(request: ExtractionRequest): Record<string, unknown> {
+function documentSourcePayload(request: ExtractionRequest): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if ((request.file_url ?? "") !== "") {
     payload.file_url = request.file_url;
@@ -205,22 +211,18 @@ function documentPayload(request: ExtractionRequest): Record<string, unknown> {
   if ((request.file_name ?? "") !== "") {
     payload.file_name = request.file_name;
   }
+  return payload;
+}
+
+function documentPayload(request: ExtractionRequest): Record<string, unknown> {
+  const payload = documentSourcePayload(request);
   payload.external_id = request.request_id;
   payload.confidence_details = false;
   return payload;
 }
 
 function anyDocumentPayload(request: ExtractionRequest, blueprintName: string): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
-  if ((request.file_url ?? "") !== "") {
-    payload.file_url = request.file_url;
-  }
-  if ((request.file_data ?? "") !== "") {
-    payload.file_data = request.file_data;
-  }
-  if ((request.file_name ?? "") !== "") {
-    payload.file_name = request.file_name;
-  }
+  const payload = documentSourcePayload(request);
   payload.blueprint_name = blueprintName;
   return payload;
 }
@@ -279,7 +281,9 @@ function classifyTransportError(error: unknown, anyDocument: boolean, timedOut: 
   const name = error instanceof Error ? error.name : "";
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   if (timedOut || name === "TimeoutError" || code === "ETIMEDOUT") {
-    return new ExtractionError(CODE_TIMEOUT, "Document extraction timed out", true, { cause: error });
+    return new ExtractionError(CODE_TIMEOUT, "Document extraction timed out", true, {
+      cause: error,
+    });
   }
   return new ExtractionError(CODE_NETWORK, "Veryfi request failed", true, { cause: error });
 }

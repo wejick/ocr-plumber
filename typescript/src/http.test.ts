@@ -10,14 +10,13 @@ import {
   CODE_PROVIDER_UNAVAILABLE,
   STATUS_FAILED,
   STATUS_SUCCEEDED,
-  TEMPLATE_INVOICE_V1,
   TEMPLATE_RECEIPT_V1,
   type ExtractionRequest,
   type InvoiceV1,
   type ReceiptV1,
   type Result,
 } from "./types.js";
-import { clientFor, fixture, jsonResponse, validRequest } from "./test_helpers.js";
+import { clientFor, fixture, jsonResponse, requestBody, validRequest } from "./test_helpers.js";
 
 function call(handler: HttpHandler, body: string | Buffer, contentType = "application/json") {
   return handler({
@@ -34,7 +33,11 @@ test("HTTP batch returns ordered independent results", async () => {
     extract(request) {
       seen.push(request.request_id);
       if (request.template === "bad") {
-        return failureResult(request, { code: CODE_INVALID_REQUEST, message: "invalid item", retryable: false });
+        return failureResult(request, {
+          code: CODE_INVALID_REQUEST,
+          message: "invalid item",
+          retryable: false,
+        });
       }
       return successResult(request, { id: request.request_id });
     },
@@ -48,15 +51,21 @@ test("HTTP batch returns ordered independent results", async () => {
   const response = await call(handler, body, "application/json; charset=utf-8");
   assert.equal(response.statusCode, 200);
   const results = JSON.parse(response.body) as Result[];
-  assert.deepEqual(results.map((result) => result.request_id), ["one", "two", "three"]);
-  assert.deepEqual(results.map((result) => result.status), [STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SUCCEEDED]);
+  assert.deepEqual(
+    results.map((result) => result.request_id),
+    ["one", "two", "three"],
+  );
+  assert.deepEqual(
+    results.map((result) => result.status),
+    [STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SUCCEEDED],
+  );
   assert.deepEqual(seen, ["one", "two", "three"]);
   assert.equal(results[1]?.data, undefined);
 });
 
 test("HTTP batch integrates with the Veryfi backend", async () => {
   const { client, calls } = clientFor((call) => {
-    const payload = JSON.parse(String(call.init?.body)) as { external_id: string };
+    const payload = JSON.parse(requestBody(call)) as { external_id: string };
     return jsonResponse(fixture(payload.external_id === "invoice" ? "invoice_response.json" : "receipt_response.json"));
   });
   const handler = createHttpHandler(new Extractor(client), 2);
@@ -70,8 +79,8 @@ test("HTTP batch integrates with the Veryfi backend", async () => {
   assert.equal(results.length, 2);
   assert.equal(results[0]?.status, STATUS_SUCCEEDED);
   assert.equal(results[1]?.status, STATUS_SUCCEEDED);
-  assert.equal((results[0]?.data as ReceiptV1).merchant, "Example Cafe");
-  assert.equal((results[1]?.data as InvoiceV1).invoiceNumber, "INV-42");
+  assert.equal((results[0]!.data as ReceiptV1).merchant, "Example Cafe");
+  assert.equal((results[1]!.data as InvoiceV1).invoiceNumber, "INV-42");
   assert.equal(calls.length, 2);
 });
 
@@ -107,12 +116,15 @@ const invalidEnvelopes = [
 for (const [name, body, contentType] of invalidEnvelopes) {
   test(`HTTP rejects invalid batch envelope: ${name}`, async () => {
     let calls = 0;
-    const handler = createHttpHandler({
-      extract(request) {
-        calls += 1;
-        return successResult(request, null);
+    const handler = createHttpHandler(
+      {
+        extract(request) {
+          calls += 1;
+          return successResult(request, null);
+        },
       },
-    }, 2);
+      2,
+    );
     const response = await call(handler, body, contentType);
     assert.equal(response.statusCode, 400);
     const output = JSON.parse(response.body) as { error: { code: string; retryable: boolean } };
@@ -129,11 +141,14 @@ test("HTTP trailing JSON has the specific envelope error", async () => {
 });
 
 test("HTTP batch body limit", async () => {
-  const handler = createHttpHandler({
-    extract(request) {
-      return successResult(request, null);
+  const handler = createHttpHandler(
+    {
+      extract(request) {
+        return successResult(request, null);
+      },
     },
-  }, 1);
+    1,
+  );
   const body = Buffer.alloc(MAX_HTTP_BODY_BYTES + 2, 32);
   body[0] = "[".charCodeAt(0);
   body[1] = "]".charCodeAt(0);
@@ -143,10 +158,20 @@ test("HTTP batch body limit", async () => {
 
 test("HTTP routes return 405 and 404", async () => {
   const handler = createHttpHandler(null, 1);
-  const method = await handler({ method: "GET", rawPath: "/v1/extractions", headers: {}, body: Buffer.alloc(0) });
+  const method = await handler({
+    method: "GET",
+    rawPath: "/v1/extractions",
+    headers: {},
+    body: Buffer.alloc(0),
+  });
   assert.equal(method.statusCode, 405);
   assert.equal(method.headers.Allow, "POST");
-  const missing = await handler({ method: "POST", rawPath: "/unknown", headers: {}, body: Buffer.alloc(0) });
+  const missing = await handler({
+    method: "POST",
+    rawPath: "/unknown",
+    headers: {},
+    body: Buffer.alloc(0),
+  });
   assert.equal(missing.statusCode, 404);
 });
 
@@ -194,17 +219,31 @@ test("null extractor produces independent configuration failures", async () => {
 test("standalone client disconnect aborts in-flight extraction", { timeout: 2_000 }, async (t) => {
   let markStarted!: () => void;
   let markAborted!: () => void;
-  const started = new Promise<void>((resolve) => { markStarted = resolve; });
-  const aborted = new Promise<void>((resolve) => { markAborted = resolve; });
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const aborted = new Promise<void>((resolve) => {
+    markAborted = resolve;
+  });
   const extractor: ItemExtractor = {
     extract(request, context = {}) {
       markStarted();
       return new Promise<Result>((resolve) => {
         assert.ok(context.signal);
-        context.signal.addEventListener("abort", () => {
-          markAborted();
-          resolve(failureResult(request, { code: CODE_INVALID_REQUEST, message: "aborted", retryable: false }));
-        }, { once: true });
+        context.signal.addEventListener(
+          "abort",
+          () => {
+            markAborted();
+            resolve(
+              failureResult(request, {
+                code: CODE_INVALID_REQUEST,
+                message: "aborted",
+                retryable: false,
+              }),
+            );
+          },
+          { once: true },
+        );
       });
     },
   };
@@ -219,15 +258,17 @@ test("standalone client disconnect aborts in-flight extraction", { timeout: 2_00
   });
   await new Promise<void>((resolve) => socket.once("connect", resolve));
   const payload = `[${JSON.stringify(validRequest())}]`;
-  socket.write([
-    "POST /v1/extractions HTTP/1.1",
-    "Host: localhost",
-    "Content-Type: application/json",
-    `Content-Length: ${Buffer.byteLength(payload)}`,
-    "Connection: close",
-    "",
-    payload,
-  ].join("\r\n"));
+  socket.write(
+    [
+      "POST /v1/extractions HTTP/1.1",
+      "Host: localhost",
+      "Content-Type: application/json",
+      `Content-Length: ${Buffer.byteLength(payload)}`,
+      "Connection: close",
+      "",
+      payload,
+    ].join("\r\n"),
+  );
   await started;
   socket.destroy();
   await aborted;

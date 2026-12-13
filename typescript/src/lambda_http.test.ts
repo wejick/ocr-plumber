@@ -18,11 +18,14 @@ function event(): FunctionUrlEvent {
 }
 
 function application(): HttpHandler {
-  return createHttpHandler({
-    extract(request) {
-      return successResult(request, { source: "lambda" });
+  return createHttpHandler(
+    {
+      extract(request) {
+        return successResult(request, { source: "lambda" });
+      },
     },
-  }, 1);
+    1,
+  );
 }
 
 test("Function URL handler adapts the HTTP batch", async () => {

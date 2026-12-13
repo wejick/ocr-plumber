@@ -17,21 +17,16 @@ export type Environment = Record<string, string | undefined>;
 
 export function configFromEnv(env: Environment = process.env): Config {
   const config: Config = {
-    veryfiBaseURL: (env.VERYFI_BASE_URL ?? "").trim().replace(/\/+$/u, ""),
+    veryfiBaseURL: (env.VERYFI_BASE_URL ?? "").trim().replace(/\/+$/u, "") || DEFAULT_VERYFI_BASE_URL,
     veryfiClientID: (env.VERYFI_CLIENT_ID ?? "").trim(),
     veryfiAPIKey: (env.VERYFI_API_KEY ?? "").trim(),
     deliveryProofBlueprint: (env.VERYFI_DELIVERY_PROOF_BLUEPRINT ?? "").trim(),
     outputQueueURL: (env.OUTPUT_QUEUE_URL ?? "").trim(),
-    port: (env.PORT ?? "").trim(),
+    port: (env.PORT ?? "").trim() || "8080",
     httpBatchLimit: DEFAULT_HTTP_BATCH_LIMIT,
     veryfiTimeoutMs: DEFAULT_VERYFI_TIMEOUT_MS,
   };
-  if (config.veryfiBaseURL === "") {
-    config.veryfiBaseURL = DEFAULT_VERYFI_BASE_URL;
-  }
-  if (config.port === "") {
-    config.port = "8080";
-  }
+
   if (config.veryfiClientID === "") {
     throw new Error("VERYFI_CLIENT_ID is required");
   }
@@ -61,7 +56,7 @@ export function configFromEnv(env: Environment = process.env): Config {
   }
   const schemeSeparator = config.veryfiBaseURL.indexOf("://");
   const remainder = schemeSeparator < 0 ? "" : config.veryfiBaseURL.slice(schemeSeparator + 3);
-  const suffixStart = remainder.search(/[\/?#]/u);
+  const suffixStart = remainder.search(/[/?#]/u);
   const suffix = suffixStart < 0 ? "" : remainder.slice(suffixStart);
   const rawPath = suffix.startsWith("/") ? suffix.split(/[?#]/u, 1)[0] : "";
   if (
@@ -119,7 +114,18 @@ export function parseGoDurationMs(value: string): number | null {
     }
     const amount = Number(match[1]);
     const unit = match[2];
-    const multiplier = unit === "h" ? 3_600_000 : unit === "m" ? 60_000 : unit === "s" ? 1_000 : unit === "ms" ? 1 : unit === "us" || unit === "µs" || unit === "μs" ? 0.001 : 0.000001;
+    const multiplier =
+      unit === "h"
+        ? 3_600_000
+        : unit === "m"
+          ? 60_000
+          : unit === "s"
+            ? 1_000
+            : unit === "ms"
+              ? 1
+              : unit === "us" || unit === "µs" || unit === "μs"
+                ? 0.001
+                : 0.000001;
     total += amount * multiplier;
     position += match[0].length;
   }
