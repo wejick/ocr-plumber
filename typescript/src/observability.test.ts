@@ -47,29 +47,46 @@ function observability(): { value: Observability; metrics: CaptureMetrics; logge
   return { value: { metrics, logger }, metrics, logger };
 }
 
-test("CloudWatch EMF extraction metrics have useful values and bounded dimensions", () => {
+function captureMetricLines(run: () => void): string[] {
   const lines: string[] = [];
-  const metrics = new CloudWatchMetrics((line) => lines.push(line));
+  const original = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown) => {
+    lines.push(String(chunk).trim());
+    return true;
+  }) as typeof process.stdout.write;
+  try {
+    run();
+  } finally {
+    process.stdout.write = original;
+  }
+  return lines.filter((line) => line.startsWith("{"));
+}
+
+test("CloudWatch EMF extraction metrics have useful values and bounded dimensions", () => {
   const request = validRequest();
-  metrics.recordExtraction(successResult(request, { ok: true }), 12.4);
-  metrics.recordExtraction(
-    {
-      request_id: request.request_id,
-      template: request.template,
-      status: "failed",
-      error: new ExtractionError(CODE_TIMEOUT, "timeout", true),
-    },
-    5,
-  );
-  metrics.increment("SQSRetries", request.template);
-  metrics.increment("SQSResultPublishFailures", request.template);
+  const lines = captureMetricLines(() => {
+    const metrics = new CloudWatchMetrics();
+    metrics.recordExtraction(successResult(request, { ok: true }), 12.4);
+    metrics.recordExtraction(
+      {
+        request_id: request.request_id,
+        template: request.template,
+        status: "failed",
+        error: new ExtractionError(CODE_TIMEOUT, "timeout", true),
+      },
+      5,
+    );
+    metrics.increment("SQSRetries", request.template);
+    metrics.increment("SQSResultPublishFailures", request.template);
+  });
   assert.equal(lines.length, 4);
   const success = JSON.parse(lines[0]!) as Record<string, any>;
   const failure = JSON.parse(lines[1]!) as Record<string, any>;
   const retry = JSON.parse(lines[2]!) as Record<string, any>;
   const publication = JSON.parse(lines[3]!) as Record<string, any>;
   assert.equal(success._aws.CloudWatchMetrics[0].Namespace, "OCRPlumber");
-  assert.deepEqual(success._aws.CloudWatchMetrics[0].Dimensions, [["Template"]]);
+  assert.deepEqual(success._aws.CloudWatchMetrics[0].Dimensions, [["service", "Template"]]);
+  assert.equal(success.service, "ocr-plumber");
   assert.equal(success.Template, "receipt_v1");
   assert.equal(success.Extractions, 1);
   assert.equal(success.ExtractionSuccesses, 1);
@@ -87,10 +104,8 @@ test("CloudWatch EMF extraction metrics have useful values and bounded dimension
 });
 
 test("unsupported metric templates normalize to unknown", () => {
-  const lines: string[] = [];
-  const metrics = new CloudWatchMetrics((line) => lines.push(line));
   const attackerControlled = `x${"1".repeat(1_000)}`;
-  metrics.increment("SQSRetries", attackerControlled);
+  const lines = captureMetricLines(() => new CloudWatchMetrics().increment("SQSRetries", attackerControlled));
   const document = JSON.parse(lines[0]!) as Record<string, any>;
   assert.equal(document.Template, "unknown");
   assert.equal(lines[0]!.includes(attackerControlled), false);

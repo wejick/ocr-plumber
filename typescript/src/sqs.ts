@@ -1,3 +1,4 @@
+import { BatchProcessor, EventType, processPartialResponse } from "@aws-lambda-powertools/batch";
 import { SendMessageCommand, type SendMessageCommandInput, type SQSClient } from "@aws-sdk/client-sqs";
 import { ExtractionError, failureResult } from "./errors.js";
 import type { ItemExtractor } from "./extract.js";
@@ -91,59 +92,60 @@ export class SQSHandler {
   }
 
   async handle(event: SQSEvent, context: RequestContext = {}): Promise<SQSBatchResponse> {
-    const response: SQSBatchResponse = { batchItemFailures: [] };
-    for (const message of event.Records) {
-      let request: ExtractionRequest;
-      let validationError: ExtractionError | null = null;
-      try {
-        request = decodeSQSRequest(message.body);
-        validationError = validateSQSRequest(request);
-      } catch {
-        request = { request_id: message.messageId, template: "" };
-        validationError = new ExtractionError(
-          CODE_INVALID_REQUEST,
-          "SQS body must contain one valid extraction object",
-        );
-      }
-      if (validationError !== null) {
-        const result = failureResult(request, validationError);
-        observeResult(
-          result,
-          "sqs",
-          0,
-          this.metrics === undefined ? undefined : { logger: this.logger, metrics: this.metrics },
-          message.messageId,
-        );
-        if (!(await this.publish(message.messageId, result, context))) {
-          response.batchItemFailures.push({ itemIdentifier: message.messageId });
-        }
-        continue;
-      }
-      const result = await extractWithObservability(
-        this.extractor,
-        request,
+    const processor = new BatchProcessor(EventType.SQS);
+    return processPartialResponse(
+      event as Parameters<typeof processPartialResponse>[0],
+      async (record: SQSMessage) => this.handleRecord(record, context),
+      processor,
+      { throwOnFullBatchFailure: false },
+    );
+  }
+
+  private async handleRecord(message: SQSMessage, context: RequestContext): Promise<void> {
+    let request: ExtractionRequest;
+    let validationError: ExtractionError | null = null;
+    try {
+      request = decodeSQSRequest(message.body);
+      validationError = validateSQSRequest(request);
+    } catch {
+      request = { request_id: message.messageId, template: "" };
+      validationError = new ExtractionError(CODE_INVALID_REQUEST, "SQS body must contain one valid extraction object");
+    }
+    if (validationError !== null) {
+      const result = failureResult(request, validationError);
+      observeResult(
+        result,
         "sqs",
-        context,
+        0,
         this.metrics === undefined ? undefined : { logger: this.logger, metrics: this.metrics },
         message.messageId,
       );
-      if (result.error?.retryable === true) {
-        this.metrics?.increment("SQSRetries", result.template);
-        this.logger.warn("SQS extraction will be retried", {
-          message_id: message.messageId,
-          request_id: result.request_id,
-          template: result.template,
-          error_code: result.error.code,
-        });
-        response.batchItemFailures.push({ itemIdentifier: message.messageId });
-        continue;
-      }
-
       if (!(await this.publish(message.messageId, result, context))) {
-        response.batchItemFailures.push({ itemIdentifier: message.messageId });
+        throw new Error("SQS result publication failed");
       }
+      return;
     }
-    return response;
+    const result = await extractWithObservability(
+      this.extractor,
+      request,
+      "sqs",
+      context,
+      this.metrics === undefined ? undefined : { logger: this.logger, metrics: this.metrics },
+      message.messageId,
+    );
+    if (result.error?.retryable === true) {
+      this.metrics?.increment("SQSRetries", result.template);
+      this.logger.warn("SQS extraction will be retried", {
+        message_id: message.messageId,
+        request_id: result.request_id,
+        template: result.template,
+        error_code: result.error.code,
+      });
+      throw new Error("SQS extraction requires retry");
+    }
+    if (!(await this.publish(message.messageId, result, context))) {
+      throw new Error("SQS result publication failed");
+    }
   }
 
   private async publish(messageID: string, result: Result, context: RequestContext): Promise<boolean> {

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import Protocol, cast
 from urllib.parse import urlsplit
 
+import httpx
+
 from .config import DEFAULT_VERYFI_BASE_URL
 from .errors import mapping_failure
 from .json import JsonValue, decode_json, stringify_json
@@ -72,9 +74,48 @@ class VeryfiResponse:
     any_document: VeryfiAnyDocument | None = None
 
 
-class _UrllibTransport:
+class _HttpxResponseStream:
+    def __init__(self, response: httpx.Response) -> None:
+        self._response = response
+        self.status = response.status_code
+        self._buffer: bytes | None = None
+        self._offset = 0
+
+    def read(self, size: int = -1) -> bytes:
+        if self._buffer is None:
+            self._buffer = self._response.read()
+        if size < 0:
+            chunk = self._buffer[self._offset :]
+            self._offset = len(self._buffer)
+            return chunk
+        chunk = self._buffer[self._offset : self._offset + size]
+        self._offset += len(chunk)
+        return chunk
+
+    def close(self) -> None:
+        self._response.close()
+
+
+class _HttpxTransport:
+    def __init__(self) -> None:
+        self._client = httpx.Client()
+
     def open(self, request: urllib.request.Request, timeout: float) -> ResponseStream:
-        return cast(ResponseStream, urllib.request.urlopen(request, timeout=timeout))
+        content = request.data
+        content_bytes: bytes | None = None
+        if isinstance(content, str):
+            content_bytes = content.encode("utf-8")
+        elif content is not None:
+            content_bytes = cast(bytes, content)
+        httpx_request = httpx.Request(
+            request.method or "POST",
+            request.full_url,
+            headers=dict(request.header_items()),
+            content=content_bytes,
+            extensions={"timeout": httpx.Timeout(timeout).as_dict()},
+        )
+        response = self._client.send(httpx_request, stream=True, follow_redirects=True)
+        return _HttpxResponseStream(response)
 
 
 class VeryfiClient:
@@ -97,7 +138,7 @@ class VeryfiClient:
         self.client_id = config.client_id
         self.base_url = configured_base_url.rstrip("/")
         self.delivery_proof_blueprint = config.delivery_proof_blueprint
-        self.transport = config.transport or _UrllibTransport()
+        self.transport = config.transport or _HttpxTransport()
         self.timeout_ms = config.timeout_ms or DEFAULT_CLIENT_TIMEOUT_MS
         self.max_response_bytes = config.max_response_bytes or DEFAULT_RESPONSE_BODY_LIMIT
 
@@ -313,6 +354,6 @@ def classify_transport_error(error: BaseException, any_document: bool) -> Extrac
     if any_document:
         return _invalid_provider_response(True, error)
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
-    if isinstance(reason, TimeoutError | socket.timeout):
+    if isinstance(reason, httpx.TimeoutException | TimeoutError | socket.timeout):
         return ExtractionError(CODE_TIMEOUT, "Document extraction timed out", True, error)
     return ExtractionError(CODE_NETWORK, "Veryfi request failed", True, error)

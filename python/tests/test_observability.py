@@ -3,11 +3,13 @@ from __future__ import annotations
 import io
 import json
 import threading
+import time
 
 from ocr_plumber.errors import failure_result, success_result
 from ocr_plumber.json import stringify_json
 from ocr_plumber.observability import (
     CloudWatchMetrics,
+    JsonLogger,
     Observability,
     extract_with_observability,
     new_observability,
@@ -33,7 +35,8 @@ class ExtractorStub:
 
 def test_cloudwatch_emf_extraction_metrics_have_values_and_bounded_dimensions() -> None:
     output = io.StringIO()
-    metrics = CloudWatchMetrics(output, lambda: 123456)
+    timestamp_ms = int(time.time() * 1000)
+    metrics = CloudWatchMetrics(output, lambda: timestamp_ms)
     request = valid_request()
     metrics.record_extraction(success_result(request, {"ok": True}), 12.4)
     metrics.record_extraction(
@@ -46,19 +49,19 @@ def test_cloudwatch_emf_extraction_metrics_have_values_and_bounded_dimensions() 
     assert len(lines) == 4
     success, failure, retry, publication = [json.loads(line) for line in lines]
     directive = success["_aws"]["CloudWatchMetrics"][0]
-    assert success["_aws"]["Timestamp"] == 123456
+    assert success["_aws"]["Timestamp"] == timestamp_ms
     assert directive["Namespace"] == "OCRPlumber"
     assert directive["Dimensions"] == [["Template"]]
     assert len(directive["Metrics"]) == 4
     assert success["Template"] == "receipt_v1"
-    assert success["Extractions"] == 1
-    assert success["ExtractionSuccesses"] == 1
-    assert success["ExtractionFailures"] == 0
-    assert success["ExtractionLatency"] == 12
-    assert failure["ExtractionSuccesses"] == 0
-    assert failure["ExtractionFailures"] == 1
-    assert retry["SQSRetries"] == 1
-    assert publication["SQSResultPublishFailures"] == 1
+    assert success["Extractions"] == [1.0]
+    assert success["ExtractionSuccesses"] == [1.0]
+    assert success["ExtractionFailures"] == [0.0]
+    assert success["ExtractionLatency"] == [12.0]
+    assert failure["ExtractionSuccesses"] == [0.0]
+    assert failure["ExtractionFailures"] == [1.0]
+    assert retry["SQSRetries"] == [1.0]
+    assert publication["SQSResultPublishFailures"] == [1.0]
     for line in lines:
         assert "request-1" not in line
         assert "request_id" not in line
@@ -80,7 +83,7 @@ def test_observability_latency_is_nonnegative() -> None:
     metrics = CloudWatchMetrics(output)
     result = failure_result(valid_request(), ExtractionError(CODE_TIMEOUT, "timeout", True))
     metrics.record_extraction(result, -1)
-    assert json.loads(output.getvalue())["ExtractionLatency"] == 0
+    assert json.loads(output.getvalue())["ExtractionLatency"] == [0.0]
 
 
 def test_extractor_exception_preserves_per_item_failure_contract() -> None:
@@ -135,12 +138,25 @@ def test_new_observability_writes_json_log_and_emf() -> None:
     assert log["message"] == "OCR extraction completed"
     assert log["request_id"] == "request-1"
     assert log["message_id"] == "message"
-    assert log["level"] == "info"
-    assert log["timestamp"].endswith("Z")
+    assert log["level"] == "INFO"
+    assert "timestamp" in log
     assert "example.com" not in logs.getvalue()
     metric = json.loads(metric_output.getvalue())
-    assert metric["Extractions"] == 1
-    assert metric["ExtractionSuccesses"] == 1
+    assert metric["Extractions"] == [1.0]
+    assert metric["ExtractionSuccesses"] == [1.0]
+
+
+def test_json_loggers_write_to_their_own_streams() -> None:
+    first_output = io.StringIO()
+    second_output = io.StringIO()
+    first = JsonLogger(first_output)
+    second = JsonLogger(second_output)
+    second.info("second", {"request_id": "second"})
+    first.info("first", {"request_id": "first"})
+    assert "second" in second_output.getvalue()
+    assert "second" not in first_output.getvalue()
+    assert "first" in first_output.getvalue()
+    assert "first" not in second_output.getvalue()
 
 
 def test_observe_result_uses_message_id_for_missing_request_id() -> None:

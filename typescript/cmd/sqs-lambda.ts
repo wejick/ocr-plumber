@@ -5,6 +5,7 @@ import {
   SQSPublisher,
   VeryfiClient,
   configFromEnv,
+  injectLambdaContext,
   productionObservability,
 } from "../src/index.js";
 
@@ -27,4 +28,7 @@ const sqsHandler = new SQSHandler(
   productionObservability.metrics,
 );
 
-export const handler = sqsHandler.handle.bind(sqsHandler);
+export const handler: typeof sqsHandler.handle = async (event, context) => {
+  injectLambdaContext(context);
+  return sqsHandler.handle(event);
+};

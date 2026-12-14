@@ -4,7 +4,9 @@ version = "1.0.0"
 description = "Veryfi-first structured document extraction"
 requires-python = ">=3.13"
 dependencies = [
+  "aws-lambda-powertools>=3.42.0",
   "boto3>=1.35,<2",
+  "httpx>=0.29.0",
 ]
 
 [project.scripts]
@@ -12,6 +14,7 @@ ocr-plumber = "ocr_plumber.server:main"
 
 [dependency-groups]
 dev = [
+  "boto3-stubs[sqs]>=1.44.23",
   "mypy>=1.15,<2",
   "pytest>=8,<10",
   "ruff>=0.12,<1",
@@ -40,7 +43,3 @@ python_version = "3.13"
 strict = true
 mypy_path = "src"
 packages = ["ocr_plumber"]
-
-[[tool.mypy.overrides]]
-module = "boto3"
-ignore_missing_imports = true

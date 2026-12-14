@@ -43,6 +43,7 @@ from .observability import LogAttributes as LogAttributes
 from .observability import Metrics as Metrics
 from .observability import Observability as Observability
 from .observability import StructuredLogger as StructuredLogger
+from .observability import append_lambda_context as append_lambda_context
 from .observability import extract_with_observability as extract_with_observability
 from .observability import new_observability as new_observability
 from .observability import observe_result as observe_result

@@ -6,7 +6,7 @@ from .config import config_from_env
 from .extract import Extractor
 from .http import create_http_handler
 from .lambda_http import FunctionUrlEvent, FunctionUrlResponse, create_function_url_handler
-from .observability import production_observability
+from .observability import append_lambda_context, production_observability
 from .types import RequestContext
 from .veryfi import VeryfiClient, VeryfiConfig
 
@@ -24,15 +24,17 @@ def build_handler(env: Mapping[str, str] | None = None) -> ProductionHandler:
             timeout_ms=config.veryfi_timeout_ms,
         )
     )
+    observability = production_observability()
     application = create_function_url_handler(
         create_http_handler(
             Extractor(client),
             config.http_batch_limit,
-            production_observability(),
+            observability,
         )
     )
 
     def handle(event: FunctionUrlEvent, context: object | None = None) -> FunctionUrlResponse:
+        append_lambda_context(observability, context)
         return application(event, RequestContext())
 
     return handle

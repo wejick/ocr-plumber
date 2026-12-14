@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -377,3 +378,45 @@ def test_cancellation_closes_in_flight_provider_response() -> None:
     assert len(failures) == 1
     assert failures[0].code == CODE_NETWORK
     assert failures[0].retryable is True
+
+
+def test_httpx_transport_follows_redirects() -> None:
+    captured: list[dict[str, object]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if self.path.startswith("/old"):
+                self.send_response(307)
+                self.send_header("Location", "/final")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            captured.append(json.loads(body))
+            data = fixture("receipt_response.json").encode()
+            self.send_response(201)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = VeryfiClient(
+            VeryfiConfig(
+                api_key="key",
+                client_id="client",
+                base_url=f"http://127.0.0.1:{server.server_address[1]}/old",
+            )
+        )
+        response = client.process_document(valid_request())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert response.document_id == 101
+    assert captured[0]["external_id"] == "request-1"

@@ -4,6 +4,7 @@ import {
   configFromEnv,
   createFunctionUrlHandler,
   createHttpHandler,
+  injectLambdaContext,
   productionObservability,
 } from "../src/index.js";
 
@@ -16,6 +17,11 @@ const client = new VeryfiClient({
   timeoutMs: config.veryfiTimeoutMs,
 });
 
-export const handler = createFunctionUrlHandler(
+const application = createFunctionUrlHandler(
   createHttpHandler(new Extractor(client), config.httpBatchLimit, productionObservability),
 );
+
+export const handler: typeof application = async (event, context) => {
+  injectLambdaContext(context);
+  return application(event);
+};

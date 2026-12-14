@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import contextlib
+import logging
 import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Literal, Protocol, TextIO
+from typing import Literal, Protocol, TextIO, cast
+
+from aws_lambda_powertools import Logger as PowertoolsLogger
+from aws_lambda_powertools import Metrics as PowertoolsMetrics
+from aws_lambda_powertools.metrics import MetricUnit
 
 from .errors import failure_result
 from .extract import ItemExtractor
-from .json import stringify_json
 from .types import (
     CODE_CONFIGURATION,
     SUPPORTED_TEMPLATES,
@@ -42,29 +46,44 @@ class Metrics(Protocol):
 class JsonLogger:
     def __init__(self, output: TextIO | None = None) -> None:
         self.output = output
-        self.lock = threading.Lock()
+        self._lock = threading.Lock()
+        self._logger = (
+            PowertoolsLogger(service="ocr-plumber", level="INFO", stream=output) if output is not None else None
+        )
 
     def info(self, message: str, attributes: LogAttributes) -> None:
         self._write("info", message, attributes)
 
     def warn(self, message: str, attributes: LogAttributes) -> None:
-        self._write("warn", message, attributes)
+        self._write("warning", message, attributes)
 
     def error(self, message: str, attributes: LogAttributes) -> None:
         self._write("error", message, attributes)
 
-    def _write(self, level: str, message: str, attributes: LogAttributes) -> None:
-        if self.output is None:
+    def _write(self, method: str, message: str, attributes: LogAttributes) -> None:
+        if self._logger is None or self.output is None:
             return
-        entry: dict[str, object] = {
-            "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-            "level": level,
-            "message": message,
-        }
-        entry.update(attributes)
-        with self.lock:
-            self.output.write(stringify_json(entry) + "\n")
-            self.output.flush()
+        with self._lock:
+            handler = cast(logging.StreamHandler[TextIO], self._logger.logger_handler)
+            handler.setStream(self.output)
+            getattr(self._logger, method)(message, extra=dict(attributes))
+
+    def append_lambda_context(self, context: object) -> None:
+        if self._logger is None:
+            return
+        values: dict[str, object] = {}
+        for name, attribute in (
+            ("function_name", "function_name"),
+            ("function_version", "function_version"),
+            ("function_memory_size", "memory_limit_in_mb"),
+            ("function_arn", "invoked_function_arn"),
+            ("function_request_id", "aws_request_id"),
+        ):
+            value = getattr(context, attribute, None)
+            if value is not None:
+                values[name] = value
+        if values:
+            self._logger.append_context_keys(**values)
 
 
 class CloudWatchMetrics:
@@ -72,43 +91,37 @@ class CloudWatchMetrics:
         self.output = output
         self.clock = clock
         self.lock = threading.Lock()
+        self._metrics = PowertoolsMetrics(namespace="OCRPlumber")
 
     def record_extraction(self, result: Result, duration_ms: int | float) -> None:
         milliseconds = max(0, int(duration_ms + 0.5))
         self._emit(
             result.template,
             [
-                ("Extractions", "Count", 1),
-                ("ExtractionSuccesses", "Count", int(result.status == "succeeded")),
-                ("ExtractionFailures", "Count", int(result.status == "failed")),
-                ("ExtractionLatency", "Milliseconds", milliseconds),
+                ("Extractions", MetricUnit.Count, 1),
+                ("ExtractionSuccesses", MetricUnit.Count, int(result.status == "succeeded")),
+                ("ExtractionFailures", MetricUnit.Count, int(result.status == "failed")),
+                ("ExtractionLatency", MetricUnit.Milliseconds, milliseconds),
             ],
         )
 
     def increment(self, name: CounterMetric, template: str) -> None:
-        self._emit(template, [(name, "Count", 1)])
+        self._emit(template, [(name, MetricUnit.Count, 1)])
 
-    def _emit(self, template: str, values: list[tuple[str, str, int]]) -> None:
+    def _emit(self, template: str, values: list[tuple[str, MetricUnit, int]]) -> None:
         if self.output is None:
             return
-        timestamp = self.clock() if self.clock is not None else time.time_ns() // 1_000_000
-        document: dict[str, object] = {
-            "_aws": {
-                "Timestamp": timestamp,
-                "CloudWatchMetrics": [
-                    {
-                        "Namespace": "OCRPlumber",
-                        "Dimensions": [["Template"]],
-                        "Metrics": [{"Name": name, "Unit": unit} for name, unit, _ in values],
-                    }
-                ],
-            },
-            "Template": template if template in SUPPORTED_TEMPLATES else "unknown",
-        }
-        document.update({name: value for name, _, value in values})
         with self.lock:
-            self.output.write(stringify_json(document) + "\n")
-            self.output.flush()
+            self._metrics.add_dimension(
+                name="Template",
+                value=template if template in SUPPORTED_TEMPLATES else "unknown",
+            )
+            if self.clock is not None:
+                self._metrics.set_timestamp(self.clock())
+            for name, unit, value in values:
+                self._metrics.add_metric(name=name, unit=unit, value=value)
+            with contextlib.redirect_stdout(self.output):
+                self._metrics.flush_metrics()
 
 
 @dataclass(slots=True)
@@ -123,6 +136,12 @@ def new_observability(log_output: TextIO | None, metric_output: TextIO | None) -
 
 def production_observability() -> Observability:
     return new_observability(sys.stderr, sys.stdout)
+
+
+def append_lambda_context(observability: Observability | None, context: object | None) -> None:
+    if observability is None or context is None or not isinstance(observability.logger, JsonLogger):
+        return
+    observability.logger.append_lambda_context(context)
 
 
 def extract_with_observability(

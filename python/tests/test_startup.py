@@ -61,7 +61,7 @@ assert json.loads(response["body"])[0]["error"]["code"] == "invalid_request"
     assert completed.returncode == 0, completed.stderr
     metric = json.loads(completed.stdout.strip())
     assert metric["_aws"]["CloudWatchMetrics"][0]["Namespace"] == "OCRPlumber"
-    assert metric["ExtractionFailures"] == 1
+    assert metric["ExtractionFailures"] == [1.0]
     logs = [json.loads(line) for line in completed.stderr.splitlines()]
     assert any(entry["message"] == "OCR extraction failed" for entry in logs)
     assert "test-key" not in completed.stderr
@@ -94,7 +94,7 @@ assert callable(module.handler)
     completed = run_python(code, env)
     assert completed.returncode == 0, completed.stderr
     metric = json.loads(completed.stdout.strip())
-    assert metric["ExtractionFailures"] == 1
+    assert metric["ExtractionFailures"] == [1.0]
     logs = [json.loads(line) for line in completed.stderr.splitlines()]
     assert any(entry["message"] == "SQS result published" for entry in logs)
 
@@ -122,7 +122,7 @@ def test_server_startup_failure_is_structured_and_safe() -> None:
     assert completed.returncode == 1
     entry = json.loads(completed.stderr.strip())
     assert entry["message"] == "startup failed"
-    assert entry["level"] == "error"
+    assert entry["level"] == "ERROR"
     assert entry["error_type"] == "ConfigError"
     assert "test-client" not in completed.stderr
     assert "test-key" not in completed.stderr

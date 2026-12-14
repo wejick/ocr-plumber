@@ -272,7 +272,7 @@ CloudWatch Embedded Metric Format is emitted to stdout in the `OCRPlumber` names
 | `SQSRetries` | Count | Messages returned for another SQS attempt |
 | `SQSResultPublishFailures` | Count | Results that could not be published |
 
-`Template` is the only metric dimension. Request and message IDs remain in logs, avoiding high-cardinality CloudWatch metrics.
+`Template` is the only variable metric dimension. Request and message IDs remain in logs, avoiding high-cardinality CloudWatch metrics. The TypeScript implementation also emits a constant `service` dimension.
 
 Recommended alerts:
 

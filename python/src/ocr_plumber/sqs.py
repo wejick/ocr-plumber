@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import logging
 import re
-from typing import Protocol, TypedDict
+from typing import Any, Protocol, TypedDict, cast
+
+from aws_lambda_powertools.utilities.batch import BatchProcessor, EventType, process_partial_response
+from aws_lambda_powertools.utilities.data_classes.sqs_event import SQSRecord
 
 from .errors import PublisherError, failure_result
 from .extract import ItemExtractor
@@ -18,6 +22,14 @@ from .types import (
 )
 
 _ERROR_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
+
+_batch_logger = logging.getLogger("ocr_plumber.batch")
+_batch_logger.addHandler(logging.NullHandler())
+_batch_logger.propagate = False
+
+
+class _RetryRecordError(RuntimeError):
+    pass
 
 
 class SQSClientLike(Protocol):
@@ -71,49 +83,58 @@ class SQSHandler:
         self.observability = observability
 
     def handle(self, event: SQSEvent, context: RequestContext | None = None) -> SQSBatchResponse:
-        failures: list[SQSBatchItemFailure] = []
-        for message in event["Records"]:
-            message_id = message["messageId"]
-            try:
-                request = decode_sqs_request(message["body"])
-                validation_error = validate_sqs_request(request)
-            except (TypeError, ValueError):
-                request = ExtractionRequest(request_id=message_id)
-                validation_error = ExtractionError(
-                    CODE_INVALID_REQUEST,
-                    "SQS body must contain one valid extraction object",
-                )
-            if validation_error is not None:
-                result = failure_result(request, validation_error)
-                observe_result(result, "sqs", 0, self.observability, message_id)
-                if not self._publish(message_id, result):
-                    failures.append({"itemIdentifier": message_id})
-                continue
-            result = extract_with_observability(
-                self.extractor,
-                request,
-                "sqs",
-                context,
-                self.observability,
-                message_id,
+        processor = BatchProcessor(
+            event_type=EventType.SQS,
+            raise_on_entire_batch_failure=False,
+            logger=_batch_logger,
+        )
+        response = process_partial_response(
+            event=cast(dict[str, Any], event),
+            record_handler=lambda record: self._handle_record(record, context),
+            processor=processor,
+        )
+        return cast(SQSBatchResponse, response)
+
+    def _handle_record(self, record: SQSRecord, context: RequestContext | None) -> None:
+        message_id = record.message_id
+        try:
+            request = decode_sqs_request(record.body)
+            validation_error = validate_sqs_request(request)
+        except (TypeError, ValueError):
+            request = ExtractionRequest(request_id=message_id)
+            validation_error = ExtractionError(
+                CODE_INVALID_REQUEST,
+                "SQS body must contain one valid extraction object",
             )
-            if result.error is not None and result.error.retryable:
-                if self.observability is not None:
-                    self.observability.metrics.increment("SQSRetries", result.template)
-                    self.observability.logger.warn(
-                        "SQS extraction will be retried",
-                        {
-                            "message_id": message_id,
-                            "request_id": result.request_id,
-                            "template": result.template,
-                            "error_code": result.error.code,
-                        },
-                    )
-                failures.append({"itemIdentifier": message_id})
-                continue
+        if validation_error is not None:
+            result = failure_result(request, validation_error)
+            observe_result(result, "sqs", 0, self.observability, message_id)
             if not self._publish(message_id, result):
-                failures.append({"itemIdentifier": message_id})
-        return {"batchItemFailures": failures}
+                raise _RetryRecordError()
+            return
+        result = extract_with_observability(
+            self.extractor,
+            request,
+            "sqs",
+            context,
+            self.observability,
+            message_id,
+        )
+        if result.error is not None and result.error.retryable:
+            if self.observability is not None:
+                self.observability.metrics.increment("SQSRetries", result.template)
+                self.observability.logger.warn(
+                    "SQS extraction will be retried",
+                    {
+                        "message_id": message_id,
+                        "request_id": result.request_id,
+                        "template": result.template,
+                        "error_code": result.error.code,
+                    },
+                )
+            raise _RetryRecordError()
+        if not self._publish(message_id, result):
+            raise _RetryRecordError()
 
     def _publish(self, message_id: str, result: Result) -> bool:
         attributes: dict[str, str | int] = {

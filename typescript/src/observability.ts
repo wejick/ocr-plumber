@@ -1,3 +1,6 @@
+import { Logger as PowertoolsLogger } from "@aws-lambda-powertools/logger";
+import { Metrics as PowertoolsMetrics, MetricUnit } from "@aws-lambda-powertools/metrics";
+import type { Context as LambdaContext } from "aws-lambda";
 import { performance } from "node:perf_hooks";
 import { ExtractionError, failureResult } from "./errors.js";
 import type { ItemExtractor } from "./extract.js";
@@ -42,76 +45,82 @@ export interface Observability {
   metrics: Metrics;
 }
 
-function writeLog(level: "info" | "warn" | "error", message: string, attributes: LogAttributes): void {
-  const entry = JSON.stringify({
-    timestamp: new Date().toISOString(),
-    level,
-    message,
-    ...attributes,
-  });
-  if (level === "error") {
-    console.error(entry);
-  } else if (level === "warn") {
-    console.warn(entry);
-  } else {
-    console.info(entry);
+export const powertoolsLogger = new PowertoolsLogger({ serviceName: "ocr-plumber" });
+
+export function injectLambdaContext(context: unknown): void {
+  if (context !== null && typeof context === "object") {
+    powertoolsLogger.addContext(context as LambdaContext);
   }
 }
 
-export const jsonLogger: StructuredLogger = {
-  info: (message, attributes) => writeLog("info", message, attributes),
-  warn: (message, attributes) => writeLog("warn", message, attributes),
-  error: (message, attributes) => writeLog("error", message, attributes),
-};
+function logAttributes(attributes: LogAttributes): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+export class PowertoolsStructuredLogger implements StructuredLogger {
+  constructor(private readonly logger: PowertoolsLogger = powertoolsLogger) {}
+
+  info(message: string, attributes: LogAttributes): void {
+    this.logger.info(message, logAttributes(attributes));
+  }
+
+  warn(message: string, attributes: LogAttributes): void {
+    this.logger.warn(message, logAttributes(attributes));
+  }
+
+  error(message: string, attributes: LogAttributes): void {
+    this.logger.error(message, logAttributes(attributes));
+  }
+}
+
+export const jsonLogger: StructuredLogger = new PowertoolsStructuredLogger();
 
 interface MetricValue {
   name: string;
-  unit: "Count" | "Milliseconds";
+  unit: (typeof MetricUnit)[keyof typeof MetricUnit];
   value: number;
 }
 
 export class CloudWatchMetrics implements Metrics {
-  private readonly write: (line: string) => void;
+  private readonly metrics: PowertoolsMetrics;
 
-  constructor(write: (line: string) => void = (line) => console.log(line)) {
-    this.write = write;
+  constructor(
+    metrics: PowertoolsMetrics = new PowertoolsMetrics({ namespace: "OCRPlumber", serviceName: "ocr-plumber" }),
+  ) {
+    this.metrics = metrics;
   }
 
   recordExtraction(result: Result, durationMs: number): void {
     this.emit(result.template, [
-      { name: "Extractions", unit: "Count", value: 1 },
-      { name: "ExtractionSuccesses", unit: "Count", value: result.status === "succeeded" ? 1 : 0 },
-      { name: "ExtractionFailures", unit: "Count", value: result.status === "failed" ? 1 : 0 },
+      { name: "Extractions", unit: MetricUnit.Count, value: 1 },
+      { name: "ExtractionSuccesses", unit: MetricUnit.Count, value: result.status === "succeeded" ? 1 : 0 },
+      { name: "ExtractionFailures", unit: MetricUnit.Count, value: result.status === "failed" ? 1 : 0 },
       {
         name: "ExtractionLatency",
-        unit: "Milliseconds",
+        unit: MetricUnit.Milliseconds,
         value: Math.max(0, Math.round(durationMs)),
       },
     ]);
   }
 
   increment(name: CounterMetric, template: string): void {
-    this.emit(template, [{ name, unit: "Count", value: 1 }]);
+    this.emit(template, [{ name, unit: MetricUnit.Count, value: 1 }]);
   }
 
   private emit(template: string, values: MetricValue[]): void {
-    const document: Record<string, unknown> = {
-      _aws: {
-        Timestamp: Date.now(),
-        CloudWatchMetrics: [
-          {
-            Namespace: "OCRPlumber",
-            Dimensions: [["Template"]],
-            Metrics: values.map(({ name, unit }) => ({ Name: name, Unit: unit })),
-          },
-        ],
-      },
+    this.metrics.addDimensions({
       Template: SUPPORTED_TEMPLATES.has(template) ? template : "unknown",
-    };
+    });
     for (const value of values) {
-      document[value.name] = value.value;
+      this.metrics.addMetric(value.name, value.unit, value.value);
     }
-    this.write(JSON.stringify(document));
+    this.metrics.publishStoredMetrics();
   }
 }
 
