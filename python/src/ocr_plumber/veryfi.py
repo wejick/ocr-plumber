@@ -4,6 +4,7 @@ import contextlib
 import math
 import re
 import socket
+import threading
 import unicodedata
 import urllib.error
 import urllib.request
@@ -30,6 +31,7 @@ from .types import (
     CODE_TIMEOUT,
     ExtractionError,
     ExtractionRequest,
+    RequestContext,
 )
 from .validation import validate_document_source, validate_request_id
 
@@ -117,13 +119,13 @@ class VeryfiClient:
         ):
             raise failure
 
-    def process_document(self, request: ExtractionRequest) -> VeryfiResponse:
+    def process_document(self, request: ExtractionRequest, context: RequestContext | None = None) -> VeryfiResponse:
         validate_request_id(request.request_id)
         validate_document_source(request)
         payload = self._source_payload(request)
         payload["external_id"] = request.request_id
         payload["confidence_details"] = False
-        body = self._post(DOCUMENTS_PATH, payload, request.request_id, False)
+        body = self._post(DOCUMENTS_PATH, payload, request.request_id, False, context)
         value = _decode_provider_response(body, False)
         try:
             document = decode_veryfi_document(value)
@@ -135,14 +137,19 @@ class VeryfiClient:
         except (TypeError, ValueError, OverflowError) as error:
             raise mapping_failure(error) from error
 
-    def process_any_document(self, request: ExtractionRequest, blueprint_name: str) -> VeryfiResponse:
+    def process_any_document(
+        self,
+        request: ExtractionRequest,
+        blueprint_name: str,
+        context: RequestContext | None = None,
+    ) -> VeryfiResponse:
         validate_request_id(request.request_id)
         validate_document_source(request)
         if not blueprint_name.strip():
             raise ExtractionError(CODE_CONFIGURATION, "AnyDocs Blueprint is not configured", True)
         payload = self._source_payload(request)
         payload["blueprint_name"] = blueprint_name
-        body = self._post(ANY_DOCUMENTS_PATH, payload, "", True)
+        body = self._post(ANY_DOCUMENTS_PATH, payload, "", True, context)
         value = _decode_provider_response(body, True)
         try:
             document = decode_veryfi_any_document(value)
@@ -171,7 +178,9 @@ class VeryfiClient:
         payload: dict[str, object],
         idempotency_key: str,
         any_document: bool,
+        context: RequestContext | None,
     ) -> bytes:
+        _raise_if_cancelled(context, any_document)
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Client-Id": self.client_id,
@@ -196,21 +205,63 @@ class VeryfiClient:
             raise classify_http_error(error.code, any_document) from None
         except Exception as error:
             raise classify_transport_error(error, any_document) from error
+        done = threading.Event()
+        watcher = _start_cancellation_watcher(response, context, done)
         try:
+            _raise_if_cancelled(context, any_document)
             status = response.status
             if status < 200 or status >= 300:
                 with contextlib.suppress(Exception):
                     response.read(self.max_response_bytes)
+                _raise_if_cancelled(context, any_document)
                 raise classify_http_error(status, any_document)
             try:
                 body = response.read(self.max_response_bytes + 1)
             except Exception as error:
+                if context is not None and context.cancelled.is_set():
+                    raise _cancelled_error(any_document, error) from error
                 raise classify_transport_error(error, any_document) from error
+            _raise_if_cancelled(context, any_document)
             if len(body) > self.max_response_bytes:
                 raise _invalid_provider_response(any_document)
             return body
         finally:
-            response.close()
+            done.set()
+            if watcher is not None:
+                watcher.join(timeout=0.1)
+            with contextlib.suppress(Exception):
+                response.close()
+
+
+def _start_cancellation_watcher(
+    response: ResponseStream,
+    context: RequestContext | None,
+    done: threading.Event,
+) -> threading.Thread | None:
+    if context is None:
+        return None
+
+    def watch() -> None:
+        while not done.wait(0.01):
+            if context.cancelled.is_set():
+                with contextlib.suppress(Exception):
+                    response.close()
+                return
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    return watcher
+
+
+def _raise_if_cancelled(context: RequestContext | None, any_document: bool) -> None:
+    if context is not None and context.cancelled.is_set():
+        raise _cancelled_error(any_document)
+
+
+def _cancelled_error(any_document: bool, cause: BaseException | None = None) -> ExtractionError:
+    if any_document:
+        return _invalid_provider_response(True, cause)
+    return ExtractionError(CODE_NETWORK, "Veryfi request was cancelled", True, cause)
 
 
 def _decode_provider_response(body: bytes, any_document: bool) -> JsonValue:

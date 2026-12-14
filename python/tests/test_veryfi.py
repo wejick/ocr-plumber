@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.error
 
 import pytest
@@ -16,6 +17,7 @@ from ocr_plumber.types import (
     CODE_RATE_LIMITED,
     CODE_TIMEOUT,
     ExtractionError,
+    RequestContext,
 )
 from ocr_plumber.veryfi import (
     ANY_DOCUMENTS_PATH,
@@ -324,3 +326,54 @@ def test_provider_invalid_utf8_inside_string_uses_replacement_character() -> Non
     assert response.document is not None
     assert response.document.vendor is not None
     assert response.document.vendor.name == "�"
+
+
+def test_pre_cancelled_request_never_opens_provider_transport() -> None:
+    client, transport = client_for(FakeResponse(fixture("receipt_response.json")))
+    context = RequestContext()
+    context.cancelled.set()
+    with pytest.raises(ExtractionError) as captured:
+        client.process_document(valid_request(), context)
+    assert captured.value.code == CODE_NETWORK
+    assert captured.value.retryable is True
+    assert transport.calls == []
+
+
+def test_cancellation_closes_in_flight_provider_response() -> None:
+    class BlockingResponse(FakeResponse):
+        def __init__(self) -> None:
+            super().__init__(fixture("receipt_response.json"))
+            self.started = threading.Event()
+            self.closed_event = threading.Event()
+
+        def read(self, size: int = -1) -> bytes:
+            self.started.set()
+            if not self.closed_event.wait(1):
+                raise AssertionError()
+            raise OSError("closed")
+
+        def close(self) -> None:
+            self.closed_event.set()
+            super().close()
+
+    response = BlockingResponse()
+    client, _ = client_for(response)
+    context = RequestContext()
+    failures: list[ExtractionError] = []
+
+    def extract() -> None:
+        try:
+            client.process_document(valid_request(), context)
+        except ExtractionError as error:
+            failures.append(error)
+
+    thread = threading.Thread(target=extract)
+    thread.start()
+    assert response.started.wait(1)
+    context.cancelled.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert response.closed is True
+    assert len(failures) == 1
+    assert failures[0].code == CODE_NETWORK
+    assert failures[0].retryable is True

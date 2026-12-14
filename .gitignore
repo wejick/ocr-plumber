@@ -15,3 +15,5 @@
 /python/.ruff_cache/
 /python/samconfig.toml
 /python/htmlcov/
+__pycache__/
+*.py[cod]

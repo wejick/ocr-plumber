@@ -27,12 +27,19 @@ def _watch_disconnect(connection: socket.socket, cancelled: threading.Event, don
             done.wait(0.05)
 
 
-def request_handler_class(application: HttpHandler) -> type[BaseHTTPRequestHandler]:
+def request_handler_class(
+    application: HttpHandler,
+    socket_timeout: float = 60.0,
+) -> type[BaseHTTPRequestHandler]:
+    timeout = socket_timeout
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        socket_timeout = timeout
 
         def setup(self) -> None:
             super().setup()
+            self.connection.settimeout(self.socket_timeout)
             self.close_connection = True
 
         def do_POST(self) -> None:
@@ -140,8 +147,14 @@ def request_handler_class(application: HttpHandler) -> type[BaseHTTPRequestHandl
     return Handler
 
 
-def create_http_server(port: int, application: HttpHandler, host: str = "") -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), request_handler_class(application))
+def create_http_server(
+    port: int,
+    application: HttpHandler,
+    host: str = "",
+    socket_timeout: float = 60.0,
+) -> ThreadingHTTPServer:
+    handler_class = request_handler_class(application, socket_timeout)
+    server = ThreadingHTTPServer((host, port), handler_class)
     server.daemon_threads = True
     server.block_on_close = False
     return server

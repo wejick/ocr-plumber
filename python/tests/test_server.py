@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Generator
@@ -22,8 +23,11 @@ from tests.helpers import fixture, valid_request
 
 
 @contextmanager
-def running_application(application: HttpHandler) -> Generator[tuple[ThreadingHTTPServer, int]]:
-    server = create_http_server(0, application, "127.0.0.1")
+def running_application(
+    application: HttpHandler,
+    socket_timeout: float = 60.0,
+) -> Generator[tuple[ThreadingHTTPServer, int]]:
+    server = create_http_server(0, application, "127.0.0.1", socket_timeout)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -179,3 +183,22 @@ def test_standalone_client_disconnect_cancels_in_flight_extraction() -> None:
         client.close()
         assert finished.wait(2)
         assert cancelled == [True]
+
+
+def test_standalone_server_times_out_stalled_request_body() -> None:
+    application = create_http_handler(None, 1)
+    with running_application(application, socket_timeout=0.05) as (_, port):
+        client = socket.create_connection(("127.0.0.1", port), timeout=2)
+        client.settimeout(2)
+        client.sendall(
+            b"POST /v1/extractions HTTP/1.1\r\n"
+            b"Host: localhost\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 100\r\n\r\n{"
+        )
+        started = time.monotonic()
+        while client.recv(65_536):
+            pass
+        elapsed = time.monotonic() - started
+        client.close()
+    assert elapsed < 1

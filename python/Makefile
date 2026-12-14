@@ -30,7 +30,7 @@ build-HttpFunction: build
 	cd "$(PYTHON_DIR)" && $(UV) build --wheel --out-dir "$(ARTIFACTS_DIR)/wheel"
 	cd "$(PYTHON_DIR)" && $(UV) pip install --python 3.13 --no-deps --target "$(ARTIFACTS_DIR)" "$(ARTIFACTS_DIR)/wheel/"*.whl
 	rm -rf "$(ARTIFACTS_DIR)/requirements.txt" "$(ARTIFACTS_DIR)/wheel"
-	cd "$(ARTIFACTS_DIR)" && AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=offline AWS_SECRET_ACCESS_KEY=offline VERYFI_CLIENT_ID=offline VERYFI_API_KEY=offline PYTHONPATH="$(ARTIFACTS_DIR)" $(UV) run --offline --python 3.13 --no-project python -S -c 'import os, ocr_plumber; from ocr_plumber.http_lambda import handler; assert callable(handler); assert ocr_plumber.__file__ and ocr_plumber.__file__.startswith(os.environ["PYTHONPATH"])'
+	cd "$(ARTIFACTS_DIR)" && AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_ACCESS_KEY_ID=offline AWS_SECRET_ACCESS_KEY=offline VERYFI_CLIENT_ID=offline VERYFI_API_KEY=offline PYTHONPATH="$(ARTIFACTS_DIR)" $(UV) run --offline --python 3.13 --no-project python -S -c 'import os, ocr_plumber; from ocr_plumber.http_lambda import handler; assert callable(handler); assert ocr_plumber.__file__ and ocr_plumber.__file__.startswith(os.environ["PYTHONPATH"])'
 
 build-SqsFunction: build
 	test -n "$(ARTIFACTS_DIR)"
@@ -41,4 +41,4 @@ build-SqsFunction: build
 	cd "$(PYTHON_DIR)" && $(UV) build --wheel --out-dir "$(ARTIFACTS_DIR)/wheel"
 	cd "$(PYTHON_DIR)" && $(UV) pip install --python 3.13 --no-deps --target "$(ARTIFACTS_DIR)" "$(ARTIFACTS_DIR)/wheel/"*.whl
 	rm -rf "$(ARTIFACTS_DIR)/requirements.txt" "$(ARTIFACTS_DIR)/wheel"
-	cd "$(ARTIFACTS_DIR)" && AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=offline AWS_SECRET_ACCESS_KEY=offline VERYFI_CLIENT_ID=offline VERYFI_API_KEY=offline OUTPUT_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/000000000000/offline PYTHONPATH="$(ARTIFACTS_DIR)" $(UV) run --offline --python 3.13 --no-project python -S -c 'import os, ocr_plumber; from ocr_plumber.sqs_lambda import handler; assert callable(handler); assert ocr_plumber.__file__ and ocr_plumber.__file__.startswith(os.environ["PYTHONPATH"])'
+	cd "$(ARTIFACTS_DIR)" && AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_ACCESS_KEY_ID=offline AWS_SECRET_ACCESS_KEY=offline VERYFI_CLIENT_ID=offline VERYFI_API_KEY=offline OUTPUT_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/000000000000/offline PYTHONPATH="$(ARTIFACTS_DIR)" $(UV) run --offline --python 3.13 --no-project python -S -c 'import os, ocr_plumber; from ocr_plumber.sqs_lambda import handler; assert callable(handler); assert ocr_plumber.__file__ and ocr_plumber.__file__.startswith(os.environ["PYTHONPATH"])'

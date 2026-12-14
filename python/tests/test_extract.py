@@ -8,9 +8,11 @@ from ocr_plumber.extract import Extractor
 from ocr_plumber.json import stringify_json
 from ocr_plumber.types import (
     CODE_CONFIGURATION,
+    CODE_NETWORK,
     DeliveryProofV1,
     InvoiceV1,
     ReceiptV1,
+    RequestContext,
 )
 from ocr_plumber.veryfi import VeryfiResponse
 from tests.helpers import FakeResponse, client_for, fixture, valid_request
@@ -189,6 +191,17 @@ def test_quantity_lexical_form_round_trips(quantity: str) -> None:
     assert f'"quantity":{quantity}' in encoded
 
 
+def test_extractor_forwards_cancellation_to_provider() -> None:
+    client, transport = client_for(FakeResponse(fixture("receipt_response.json")))
+    context = RequestContext()
+    context.cancelled.set()
+    result = Extractor(client).extract(valid_request(), context)
+    assert result.error is not None
+    assert result.error.code == CODE_NETWORK
+    assert result.error.retryable is True
+    assert transport.calls == []
+
+
 def test_missing_client_is_retryable_configuration_failure() -> None:
     result = Extractor(None).extract(valid_request())
     assert result.error is not None
@@ -199,7 +212,7 @@ def test_missing_client_is_retryable_configuration_failure() -> None:
 def test_missing_document_payload_is_permanent_mapping_failure() -> None:
     client, _ = client_for(FakeResponse('{"id":1}'))
     original = client.process_document
-    client.process_document = lambda request: VeryfiResponse(document_id=1)
+    client.process_document = lambda request, context=None: VeryfiResponse(document_id=1)
     result = Extractor(client).extract(valid_request())
     assert result.error is not None
     assert result.error.code == "response_mapping_failed"

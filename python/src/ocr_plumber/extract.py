@@ -22,9 +22,14 @@ from .veryfi import VeryfiResponse
 class VeryfiClientLike(Protocol):
     delivery_proof_blueprint: str
 
-    def process_document(self, request: ExtractionRequest) -> VeryfiResponse: ...
+    def process_document(self, request: ExtractionRequest, context: RequestContext | None = None) -> VeryfiResponse: ...
 
-    def process_any_document(self, request: ExtractionRequest, blueprint_name: str) -> VeryfiResponse: ...
+    def process_any_document(
+        self,
+        request: ExtractionRequest,
+        blueprint_name: str,
+        context: RequestContext | None = None,
+    ) -> VeryfiResponse: ...
 
 
 class ItemExtractor(Protocol):
@@ -47,7 +52,7 @@ class Extractor:
             )
         try:
             if request.template in {TEMPLATE_RECEIPT_V1, TEMPLATE_INVOICE_V1}:
-                response = self.client.process_document(request)
+                response = self.client.process_document(request, context)
                 if response.document is None:
                     return failure_result(request, mapping_missing_document())
                 data = (
@@ -69,6 +74,7 @@ class Extractor:
                 response = self.client.process_any_document(
                     request,
                     self.client.delivery_proof_blueprint,
+                    context,
                 )
                 if response.any_document is None:
                     return failure_result(request, mapping_missing_any_document())
