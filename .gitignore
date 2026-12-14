@@ -8,3 +8,10 @@
 /typescript/.aws-sam/
 /typescript/samconfig.toml
 /typescript/coverage/
+/python/.venv/
+/python/.aws-sam/
+/python/.mypy_cache/
+/python/.pytest_cache/
+/python/.ruff_cache/
+/python/samconfig.toml
+/python/htmlcov/

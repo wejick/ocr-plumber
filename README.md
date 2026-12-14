@@ -2,10 +2,11 @@
 
 Deploys a Veryfi-backed HTTP and SQS extraction application for receipts, invoices, and delivery-proof documents. Callers select a fixed response template for each document.
 
-Two implementations provide the same behavior:
+Three implementations provide the same behavior:
 
-- Go: use this guide with `template.yaml` in the repository root.
-- TypeScript: follow `typescript/README.md` with `typescript/template.yaml`.
+- Go: use this guide with [`template.yaml`](template.yaml) in the repository root.
+- TypeScript: follow the [TypeScript deployment guide](typescript/README.md) with [`typescript/template.yaml`](typescript/template.yaml).
+- Python: follow the [Python deployment guide](python/README.md) with [`python/template.yaml`](python/template.yaml).
 
 ## Deployed resources
 
@@ -20,8 +21,8 @@ The AWS SAM template creates:
 
 Before deploying, prepare:
 
-- Go 1.26 or newer
 - AWS SAM CLI
+- The toolchain listed in your selected implementation guide
 - AWS credentials with permission to deploy Lambda, SQS, IAM, and CloudFormation resources
 - A Veryfi Client ID and Bearer API key
 - A Veryfi AnyDocs Blueprint if `delivery_proof_v1` will be used
@@ -55,6 +56,8 @@ Optional runtime settings:
 To change optional settings, edit the Lambda `Environment.Variables` sections in `template.yaml` before deploying. Do not put credentials directly in source control.
 
 ## Deploy the Go implementation
+
+Requires Go 1.26 or newer.
 
 Set the Veryfi deployment values:
 
@@ -256,7 +259,7 @@ Published permanent failures do not enter the input DLQ. Rework them from their 
 
 ## Logs and metrics
 
-Both implementations emit structured JSON logs. Extraction entries include `request_id`, `template`, `status`, `transport`, `duration_ms`, and `error_code` when applicable. SQS entries also include `message_id`. Document URLs, file contents, provider responses, and credentials are not logged.
+All implementations emit structured JSON logs. Extraction entries include `request_id`, `template`, `status`, `transport`, `duration_ms`, and `error_code` when applicable. SQS entries also include `message_id`. Document URLs, file contents, provider responses, and credentials are not logged.
 
 CloudWatch Embedded Metric Format is emitted to stdout in the `OCRPlumber` namespace:
 

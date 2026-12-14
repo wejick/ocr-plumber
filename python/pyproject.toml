@@ -1,0 +1,46 @@
+[project]
+name = "ocr-plumber"
+version = "1.0.0"
+description = "Veryfi-first structured document extraction"
+requires-python = ">=3.13"
+dependencies = [
+  "boto3>=1.35,<2",
+]
+
+[project.scripts]
+ocr-plumber = "ocr_plumber.server:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=1.15,<2",
+  "pytest>=8,<10",
+  "ruff>=0.12,<1",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ocr_plumber"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PERF", "TRY"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+packages = ["ocr_plumber"]
+
+[[tool.mypy.overrides]]
+module = "boto3"
+ignore_missing_imports = true

@@ -2,7 +2,7 @@
 
 This directory contains the Node.js 22 implementation of the OCR extraction application. It provides the same HTTP/SQS behavior, response templates, failure handling, and AWS resources as the Go implementation.
 
-See `../README.md` for request examples, output fields, retry behavior, DLQ rework, IAM permissions, and the production checklist.
+See the [shared operational guide](../README.md) for request examples, output fields, retry behavior, DLQ rework, IAM permissions, and the production checklist.
 
 ## Prerequisites
 
